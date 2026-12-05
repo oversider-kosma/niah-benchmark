@@ -99,35 +99,37 @@ uv run niah-benchmark -l
 [*] Generating haystack (~65,536 target tokens)...
 [*] Model:       unsloth/Inkling-2-Mini-GGUF
 [*] Endpoint:    http://localhost:8888/v1/chat/completions
-[*] GPU 0 VRAM (baseline): 5,624 / 6,144 MB (91.5%)
-[*] Prompt size: 411,380 chars
+[*] GPU 0 VRAM (baseline): 4,156 / 6,144 MB (67.6%)
+[*] Prompt size: 410,765 chars
 [*] Embedded needles:
-    • ALPHA (start, 2%): ALPHA-490579
-    • BETA (mid-1, 35%): BETA-940652
-    • GAMMA (mid-2, 65%): GAMMA-296781
-    • DELTA (end, 95%): DELTA-826776
-[*] Monitoring server log: llama-1796491626-port-34091-try0.log
-
-
+    • ALPHA (start, 2%): ALPHA-254750
+    • BETA (mid-1, 35%): BETA-566009
+    • GAMMA (mid-2, 65%): GAMMA-146019
+    • DELTA (end, 95%): DELTA-971472
+[*] Monitoring server log: llama-1796510156-port-35981-try0.log
+                                                                                                              
 
 === BENCHMARK RESULTS ===
-Total time:   15.09 min (905.2 s)
-Tokens:       56764 prompt | 147 completion (120 reasoning)
-Peak VRAM:    5,624 / 6,144 MB (91.5%, +0 MB delta)
+Total time:   14.64 min (878.6 s)
+TTFT:         836.31 s
+Tokens:       56762 prompt | 140 completion (113 reasoning)
+Throughput:   prefill 68.0 tok/s | generation 3.25 tok/s
+Peak VRAM:    4,156 / 6,144 MB (67.6%, +0 MB delta)
 
-[Reasoning Trace]: 443 chars hidden (use -v to display)
+[Reasoning Trace]: 406 chars hidden (use -v to display)
 
 [Model Response]:
-ALPHA-490579
-BETA-940652
-GAMMA-296781
-DELTA-826776
+ALPHA-254750
+BETA-566009
+GAMMA-146019
+DELTA-971472
 
 === NEEDLE VERIFICATION ===
-  [PASS] ALPHA (start, 2%): ALPHA-490579
-  [PASS] BETA (mid-1, 35%): BETA-940652
-  [PASS] GAMMA (mid-2, 65%): GAMMA-296781
-  [PASS] DELTA (end, 95%): DELTA-826776
+  [PASS] ALPHA (start, 2%): ALPHA-254750
+  [PASS] BETA (mid-1, 35%): BETA-566009
+  [PASS] GAMMA (mid-2, 65%): GAMMA-146019
+  [PASS] DELTA (end, 95%): DELTA-971472
 
 Score: 4/4 needles retrieved.
+
 ```
