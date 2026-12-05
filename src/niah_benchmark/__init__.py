@@ -2,14 +2,21 @@
 """Multi-Needle-In-A-Haystack (NIAH) benchmark script for local LLM servers."""
 
 import argparse
+import contextlib
 import glob
 import json
 import os
 import random
 import re
+import sys
 import threading
 import time
+import tomllib
+
+
 from dataclasses import dataclass, field
+from importlib.metadata import PackageNotFoundError, version as pkg_version
+from pathlib import Path
 from typing import Optional
 
 import requests
@@ -71,6 +78,22 @@ class BenchmarkMetrics:
     last_logged_prefill_tps: Optional[float] = None
     peak_vram_used_mb: Optional[float] = None
     lock: threading.Lock = field(default_factory=threading.Lock)
+
+
+def get_version() -> str:
+    pyproject_path = Path(__file__).resolve().parents[2] / "pyproject.toml"
+    if tomllib and pyproject_path.is_file():
+        try:
+            with open(pyproject_path, "rb") as f:
+                data = tomllib.load(f)
+            return data.get("project", {}).get("version", "0.0.0-dev")
+        except Exception:
+            pass
+
+    try:
+        return pkg_version("niah-benchmark")
+    except PackageNotFoundError:
+        return "0.0.0-dev"
 
 
 def parse_args() -> argparse.Namespace:
@@ -137,6 +160,19 @@ def parse_args() -> argparse.Namespace:
         default=None,
         help="Path to save benchmark results as JSON (appends if file contains a JSON list).",
     )
+    parser.add_argument(
+        "-s",
+        "--silent",
+        action="store_true",
+        help="Suppress console output (useful with -o/--output).",
+    )
+    parser.add_argument(
+        "-V",
+        "--version",
+        action="version",
+        version=f"%(prog)s {get_version()}",
+    )
+
     return parser.parse_args()
 
 
@@ -425,8 +461,9 @@ def run_benchmark(args: argparse.Namespace) -> None:
         response = requests.post(api_url, json=payload, headers=headers, timeout=None)
         response.raise_for_status()
     except requests.exceptions.RequestException as e:
-        print(f"\n\n[ERROR] Request failed: {e}")
+        print(f"\n\n[ERROR] Request failed: {e}", file=sys.stderr)
         return
+
     finally:
         stop_event.set()
         log_thread.join(timeout=1.0)
@@ -548,7 +585,12 @@ def run_benchmark(args: argparse.Namespace) -> None:
 
 def main() -> None:
     args = parse_args()
-    run_benchmark(args)
+    if args.silent:
+        with open(os.devnull, "w", encoding="utf-8") as devnull:
+            with contextlib.redirect_stdout(devnull):
+                run_benchmark(args)
+    else:
+        run_benchmark(args)
 
 
 if __name__ == "__main__":
