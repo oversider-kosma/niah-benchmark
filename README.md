@@ -11,6 +11,10 @@ It embeds four sector override codes (`ALPHA`, `BETA`, `GAMMA`, `DELTA`) at fixe
 - **Peak VRAM tracking**: Polls NVIDIA GPU memory via `pynvml` during inference to capture baseline, peak, and delta VRAM usage.
 - **Reasoning model aware**: Separates `<think>...</think>` blocks and `reasoning_content` from the final answer so thinking traces don't cause false-positive needle matches. Supports `--reasoning-effort`.
 - **JSON reporting**: Appends structured run metrics to a JSON file (`-o`) for easy sweep benchmarking.
+- **Report viewer**: render saved JSON reports as formatted CLI tables (`-r`) or CSV (`--read-report-to-csv`).
+- **Model discovery**: Query available models on the endpoint (`-l`).
+
+
 
 ## Installation
 
@@ -57,6 +61,19 @@ for t in 16000 64000 128000 256000; do
 done
 ```
 
+View a formatted summary table from saved results or export them to CSV:
+
+```bash
+uv run niah-benchmark -r sweep.json
+uv run niah-benchmark --read-report-to-csv sweep.json > sweep.csv
+```
+
+List available models on the server:
+
+```bash
+uv run niah-benchmark -l
+```
+
 ### CLI Options
 
 | Flag | Description | Default |
@@ -72,6 +89,8 @@ done
 | `-v`, `--verbose` | Print full reasoning trace in console output | `False` |
 | `-s`, `--silent` | Suppress stdout (errors still print to stderr) | `False` |
 | `-l`, `--list-models` | List available models on the endpoint and exit | `False` |
+| `-r`, `--read-report` | Render a summary table from a saved JSON report file | `None` |
+| `--read-report-to-csv` | Export a saved JSON report file to CSV on stdout | `None` |
 | `-V`, `--version` | Show version from `pyproject.toml` and exit | — |
 
 ## Output Example
