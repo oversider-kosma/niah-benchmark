@@ -7,7 +7,7 @@ It embeds four sector override codes (`ALPHA`, `BETA`, `GAMMA`, `DELTA`) at fixe
 ## Features
 
 - **Multi-depth needle testing**: Evaluates attention recall across the entire context window (`2%` to `95%`).
-- **Live prefill telemetry**: Tails `llama-server` logs to display a live progress bar, token throughput (`tok/s`), and ETA.
+- **Hybrid live telemetry & TTFT**: Uses SSE streaming (with automatic fallback to standard JSON) to measure **Time To First Token (TTFT)** and display live generation progress (`ch/s`) across any OpenAI-compatible backend. When running locally with `llama-server`, it also tails server logs to render a real-time prefill progress bar and ETA.
 - **Peak VRAM tracking**: Polls NVIDIA GPU memory via `pynvml` during inference to capture baseline, peak, and delta VRAM usage.
 - **Reasoning model aware**: Separates `<think>...</think>` blocks and `reasoning_content` from the final answer so thinking traces don't cause false-positive needle matches. Supports `--reasoning-effort`.
 - **JSON reporting**: Appends structured run metrics to a JSON file (`-o`) for easy sweep benchmarking.

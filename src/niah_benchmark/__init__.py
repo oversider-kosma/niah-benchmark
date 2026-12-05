@@ -65,9 +65,10 @@ FILLER_WORDS = [
     "node",
 ]
 
+TASK_TOKENS_RE = re.compile(r"\btask\.n_tokens\s*=\s*(\d+)")
 PROGRESS_RE = re.compile(
-    r"prompt processing,\s*n_tokens\s*=\s*(\d+),\s*progress\s*=\s*([\d.]+),"
-    r"\s*t\s*=\s*[\d.]+\s*s\s*/\s*([\d.]+)\s*tokens per second"
+    r"prompt processing,\s*n_tokens\s*=\s*(\d+),\s*progress\s*=\s*([\d.]+)"
+    r"(?:.*?/\s*([\d.]+)\s*tokens per second)?"
 )
 THINK_TAG_RE = re.compile(r"<think>(.*?)</think>", re.DOTALL)
 
@@ -75,10 +76,175 @@ THINK_TAG_RE = re.compile(r"<think>(.*?)</think>", re.DOTALL)
 @dataclass
 class BenchmarkMetrics:
     start_time: float
+    first_token_time: Optional[float] = None
     prefill_end_time: Optional[float] = None
     last_logged_prefill_tps: Optional[float] = None
+    log_progress: Optional[float] = None
+    log_n_tokens: Optional[int] = None
+    log_total_tokens: Optional[int] = None
+    stream_chunks: int = 0
     peak_vram_used_mb: Optional[float] = None
     lock: threading.Lock = field(default_factory=threading.Lock)
+
+
+def monitor_progress_and_logs(
+    stop_event: threading.Event,
+    est_total_tokens: int,
+    metrics: BenchmarkMetrics,
+    log_glob: str,
+) -> None:
+    """Tails llama-server logs (auto-switching if a newer log appears) and renders live status."""
+    current_log_path: Optional[str] = None
+    log_file = None
+    is_initial_attach = True
+
+    last_n_tok: Optional[int] = None
+    last_n_tok_time: Optional[float] = None
+
+    spinner = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"]
+    spin_idx = 0
+    last_len = 0
+
+    def print_clean_line(msg: str) -> None:
+        nonlocal last_len
+        if last_len > 0:
+            print("\r" + " " * last_len + "\r", end="", flush=True)
+            last_len = 0
+        print(msg, flush=True)
+
+    try:
+        while not stop_event.is_set():
+            latest_path = get_latest_log_file(log_glob)
+            if latest_path and latest_path != current_log_path:
+                if log_file:
+                    try:
+                        log_file.close()
+                    except OSError:
+                        pass
+                    log_file = None
+
+                try:
+                    new_file = open(latest_path, "r", encoding="utf-8", errors="ignore")
+                    if is_initial_attach:
+                        new_file.seek(0, os.SEEK_END)
+                    else:
+                        # Newly spawned log file during active request: read from start
+                        new_file.seek(0, os.SEEK_SET)
+                        last_n_tok = None
+                        last_n_tok_time = None
+
+                    log_file = new_file
+                    current_log_path = latest_path
+                    action = "Monitoring" if is_initial_attach else "Switched to new"
+                    print_clean_line(
+                        f"[*] {action} server log: {os.path.basename(latest_path)}"
+                    )
+                except OSError:
+                    pass
+                finally:
+                    is_initial_attach = False
+            elif is_initial_attach:
+                is_initial_attach = False
+
+            if log_file:
+                while True:
+                    line = log_file.readline()
+                    if not line:
+                        break
+
+                    task_match = TASK_TOKENS_RE.search(line)
+                    if task_match:
+                        exact_total = int(task_match.group(1))
+                        with metrics.lock:
+                            metrics.log_total_tokens = exact_total
+
+                    prog_match = PROGRESS_RE.search(line)
+                    if prog_match:
+                        now_line = time.time()
+                        n_tok = int(prog_match.group(1))
+                        prog = float(prog_match.group(2))
+                        tps_str = prog_match.group(3)
+
+                        if tps_str:
+                            tps = float(tps_str)
+                        elif (
+                            last_n_tok is not None
+                            and last_n_tok_time is not None
+                            and n_tok > last_n_tok
+                            and now_line > last_n_tok_time
+                        ):
+                            tps = (n_tok - last_n_tok) / (now_line - last_n_tok_time)
+                        else:
+                            tps = 0.0
+
+                        last_n_tok = n_tok
+                        last_n_tok_time = now_line
+
+                        with metrics.lock:
+                            tot = metrics.log_total_tokens or (
+                                int(n_tok / prog) if prog > 0 else est_total_tokens
+                            )
+                            metrics.log_n_tokens = n_tok
+                            metrics.log_progress = prog
+                            metrics.log_total_tokens = tot
+                            if tps > 0:
+                                metrics.last_logged_prefill_tps = tps
+                            if prog >= 1.0 and metrics.prefill_end_time is None:
+                                metrics.prefill_end_time = now_line
+
+            now = time.time()
+            elapsed_str = format_duration(now - metrics.start_time)
+            ch = spinner[spin_idx % len(spinner)]
+
+            with metrics.lock:
+                ttft_done = metrics.first_token_time is not None
+                chunks = metrics.stream_chunks
+                prog = metrics.log_progress
+                n_tok = metrics.log_n_tokens
+                tot_tok = metrics.log_total_tokens or est_total_tokens
+                tps = metrics.last_logged_prefill_tps
+
+            if ttft_done:
+                gen_elapsed = now - (metrics.first_token_time or now)
+                rate = (chunks / gen_elapsed) if gen_elapsed > 0.2 else 0.0
+                line_text = (
+                    f"{ch} Generating... {chunks:,} chunks | "
+                    f"~{rate:5.1f} ch/s | Elapsed: {elapsed_str}"
+                )
+            elif prog is not None and n_tok is not None:
+                rem_tokens = max(0, tot_tok - n_tok)
+                eta = (
+                    format_duration(rem_tokens / tps)
+                    if (tps and tps > 0)
+                    else "--:--:--"
+                )
+                bar_len = 20
+                filled = int(bar_len * min(prog, 1.0))
+                bar = "█" * filled + "░" * (bar_len - filled)
+                line_text = (
+                    f"{ch} Prefilling [{bar}] {prog * 100:5.1f}% | "
+                    f"{n_tok:,}/{tot_tok:,} tok | "
+                    f"{tps or 0:5.1f} t/s | Elapsed: {elapsed_str} | ETA: {eta}"
+                )
+            else:
+                line_text = (
+                    f"{ch} Prefilling prompt (~{tot_tok:,} tok)... "
+                    f"Elapsed: {elapsed_str}"
+                )
+
+            padded = line_text.ljust(last_len)
+            last_len = len(line_text)
+            print(f"\r{padded}", end="", flush=True)
+
+            spin_idx += 1
+            time.sleep(0.15)
+    finally:
+        print(f"\r{' '.ljust(last_len)}", end="", flush=True)
+        if log_file:
+            try:
+                log_file.close()
+            except OSError:
+                pass
 
 
 def get_version() -> str:
@@ -369,11 +535,109 @@ def extract_response_parts(message: dict) -> tuple[str, str]:
     return raw_content, reasoning
 
 
+def execute_chat_completion(
+    api_url: str,
+    headers: dict,
+    base_payload: dict,
+    metrics: BenchmarkMetrics,
+) -> dict:
+    """Executes streaming chat completion with automatic fallback to non-streaming JSON."""
+    stream_payload = {
+        **base_payload,
+        "stream": True,
+        "stream_options": {"include_usage": True},
+    }
+
+    response = requests.post(
+        api_url, json=stream_payload, headers=headers, stream=True, timeout=None
+    )
+
+    # Fallback if endpoint rejects stream or stream_options (e.g. HTTP 400/422)
+    if response.status_code in (400, 422):
+        response.close()
+        fallback_resp = requests.post(
+            api_url, json=base_payload, headers=headers, timeout=None
+        )
+        fallback_resp.raise_for_status()
+        return fallback_resp.json()
+
+    response.raise_for_status()
+
+    content_type = response.headers.get("Content-Type", "").lower()
+    if "application/json" in content_type and "text/event-stream" not in content_type:
+        return response.json()
+
+    content_parts: list[str] = []
+    reasoning_parts: list[str] = []
+    finish_reason: Optional[str] = None
+    usage: dict = {}
+    timings: dict = {}
+
+    for raw_line in response.iter_lines(decode_unicode=True):
+        if not raw_line:
+            continue
+        line = raw_line.strip()
+        if not line.startswith("data:"):
+            continue
+
+        data_str = line[5:].strip()
+        if data_str == "[DONE]":
+            break
+
+        try:
+            chunk = json.loads(data_str)
+        except json.JSONDecodeError:
+            continue
+
+        if chunk.get("usage"):
+            usage = chunk["usage"]
+        if chunk.get("timings"):
+            timings = chunk["timings"]
+
+        choices = chunk.get("choices") or []
+        if not choices:
+            continue
+
+        choice = choices[0]
+        if choice.get("finish_reason"):
+            finish_reason = choice["finish_reason"]
+
+        delta = choice.get("delta") or {}
+        c_piece = delta.get("content") or ""
+        r_piece = delta.get("reasoning_content") or delta.get("reasoning") or ""
+
+        if c_piece or r_piece:
+            with metrics.lock:
+                if metrics.first_token_time is None:
+                    metrics.first_token_time = time.time()
+                metrics.stream_chunks += 1
+
+        if c_piece:
+            content_parts.append(c_piece)
+        if r_piece:
+            reasoning_parts.append(r_piece)
+
+    return {
+        "choices": [
+            {
+                "message": {
+                    "content": "".join(content_parts),
+                    "reasoning_content": "".join(reasoning_parts),
+                },
+                "finish_reason": finish_reason,
+            }
+        ],
+        "usage": usage,
+        "timings": timings,
+    }
+
+
 def compute_speeds(
     data: dict,
     metrics: BenchmarkMetrics,
     end_time: float,
-) -> tuple[Optional[float], Optional[float]]:
+) -> tuple[Optional[float], Optional[float], Optional[float]]:
+    """Returns (prompt_tps, generation_tps, ttft_sec)."""
     timings = data.get("timings") or {}
     usage = data.get("usage") or {}
 
@@ -384,19 +648,27 @@ def compute_speeds(
     completion_tokens = usage.get("completion_tokens")
 
     with metrics.lock:
+        first_tok = metrics.first_token_time
         prefill_end = metrics.prefill_end_time
         logged_tps = metrics.last_logged_prefill_tps
 
-    if not prompt_tps and logged_tps:
-        prompt_tps = logged_tps
+    boundary_time = first_tok or prefill_end
+    ttft = (
+        (boundary_time - metrics.start_time)
+        if (boundary_time and boundary_time > metrics.start_time)
+        else None
+    )
 
-    if prefill_end and prefill_end > metrics.start_time:
-        if not prompt_tps and prompt_tokens:
-            prompt_tps = prompt_tokens / (prefill_end - metrics.start_time)
-        if not gen_tps and completion_tokens and end_time > prefill_end:
-            gen_tps = completion_tokens / (end_time - prefill_end)
+    if not prompt_tps:
+        if ttft and prompt_tokens:
+            prompt_tps = prompt_tokens / ttft
+        elif logged_tps:
+            prompt_tps = logged_tps
 
-    return prompt_tps, gen_tps
+    if not gen_tps and boundary_time and completion_tokens and end_time > boundary_time:
+        gen_tps = completion_tokens / (end_time - boundary_time)
+
+    return prompt_tps, gen_tps, ttft
 
 
 def save_report(output_path: str, record: dict) -> None:
@@ -446,6 +718,7 @@ def render_report_csv(report_path: str) -> None:
         "reasoning_tokens",
         "prefill_tps",
         "generation_tps",
+        "ttft_sec",
         "peak_vram_mb",
         "delta_vram_mb",
         "elapsed_sec",
@@ -659,7 +932,7 @@ def run_benchmark(args: argparse.Namespace) -> None:
 
     stop_event = threading.Event()
     log_thread = threading.Thread(
-        target=monitor_llama_log,
+        target=monitor_progress_and_logs,
         args=(stop_event, args.tokens, metrics, args.log_glob),
         daemon=True,
     )
@@ -672,8 +945,7 @@ def run_benchmark(args: argparse.Namespace) -> None:
     vram_thread.start()
 
     try:
-        response = requests.post(api_url, json=payload, headers=headers, timeout=None)
-        response.raise_for_status()
+        data = execute_chat_completion(api_url, headers, payload, metrics)
     except requests.exceptions.RequestException as e:
         print(f"\n\n[ERROR] Request failed: {e}", file=sys.stderr)
         return
@@ -685,7 +957,8 @@ def run_benchmark(args: argparse.Namespace) -> None:
 
     end_time = time.time()
     elapsed = end_time - metrics.start_time
-    data = response.json()
+
+    prompt_tps, gen_tps, ttft = compute_speeds(data, metrics, end_time)
 
     choice = data["choices"][0]
     finish_reason = choice.get("finish_reason")
@@ -695,7 +968,7 @@ def run_benchmark(args: argparse.Namespace) -> None:
     comp_details = usage.get("completion_tokens_details") or {}
     reasoning_tokens = comp_details.get("reasoning_tokens")
 
-    prompt_tps, gen_tps = compute_speeds(data, metrics, end_time)
+    prompt_tps, gen_tps, ttft = compute_speeds(data, metrics, end_time)
 
     with metrics.lock:
         peak_used_mb = (
@@ -718,6 +991,8 @@ def run_benchmark(args: argparse.Namespace) -> None:
 
     print("\n\n=== BENCHMARK RESULTS ===")
     print(f"Total time:   {elapsed / 60:.2f} min ({elapsed:.1f} s)")
+    if ttft is not None:
+        print(f"TTFT:         {ttft:.2f} s")
 
     token_str = (
         f"{usage.get('prompt_tokens', '?')} prompt | "
@@ -785,6 +1060,7 @@ def run_benchmark(args: argparse.Namespace) -> None:
             "elapsed_sec": round(elapsed, 2),
             "prefill_tps": round(prompt_tps, 2) if prompt_tps else None,
             "generation_tps": round(gen_tps, 2) if gen_tps else None,
+            "ttft_sec": round(ttft, 2) if ttft is not None else None,
             "finish_reason": finish_reason,
             "score": f"{passed}/{len(secrets)}",
             "passed_count": passed,
@@ -803,8 +1079,8 @@ def main() -> None:
         render_report_table(args.read_report)
         return
 
-    if args.read_report_csv:
-        render_report_csv(args.read_report_csv)
+    if args.read_report_to_csv:
+        render_report_csv(args.read_report_to_csv)
         return
 
     if args.list_models:
