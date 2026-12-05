@@ -36,7 +36,7 @@ export NIAH_API_KEY="your-api-key"
 
 ## Usage
 
-Run a quick 10k-token check against `http://localhost:8888`:
+Run a quick 8k-token check against `http://localhost:8888`:
 
 ```bash
 uv run niah-benchmark
@@ -78,7 +78,8 @@ uv run niah-benchmark -l
 
 | Flag | Description | Default |
 | :--- | :--- | :--- |
-| `-t`, `--tokens` | Target haystack size in tokens | `10000` |
+| `-t`, `--tokens` | Target haystack size in tokens | `8192` |
+| `--token-ratio` | Words-per-token ratio for haystack length estimation | `0.8` |
 | `-m`, `--model` | Model identifier (omitted from payload if unset) | `<server default>` |
 | `-u`, `--base-url` | OpenAI-compatible server base URL | `http://localhost:8888` |
 | `--max-tokens` | Maximum generation tokens | `2048` |
@@ -93,10 +94,18 @@ uv run niah-benchmark -l
 | `--read-report-to-csv` | Export a saved JSON report file to CSV on stdout | `None` |
 | `-V`, `--version` | Show version from `pyproject.toml` and exit | — |
 
+
+### Token Count Estimation
+
+Because different models use different Byte-Pair Encoding tokenizers without a standard tokenizer endpoint in the OpenAI API, the synthetic haystack size is estimated using `--token-ratio` (`words = target_tokens * token_ratio`).
+
+The default `0.8` (~1.25 tokens per English word) intentionally leaves a small safety margin below `--tokens` so prompts don't overflow `n_ctx` when chat templates and system tokens are added. Actual processed token counts (`usage.prompt_tokens`) are always recorded in the final output and JSON/CSV reports, so throughput (`tok/s`) metrics remain exact. Tune `--token-ratio` up (e.g. `0.9`) or down (e.g. `0.7`) if you need tighter alignment for a specific tokenizer.
+
+
 ## Output Example
 
 ```text
-[*] Generating haystack (~65,536 target tokens)...
+[*] Generating haystack (~65,536 target tokens, 52,428 words @ ratio=0.8)...
 [*] Model:       unsloth/Inkling-2-Mini-GGUF
 [*] Endpoint:    http://localhost:8888/v1/chat/completions
 [*] GPU 0 VRAM (baseline): 4,156 / 6,144 MB (67.6%)
