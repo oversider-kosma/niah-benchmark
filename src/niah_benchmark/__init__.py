@@ -9,7 +9,7 @@ import random
 import re
 import threading
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Optional
 
 import requests
@@ -69,7 +69,8 @@ class BenchmarkMetrics:
     start_time: float
     prefill_end_time: Optional[float] = None
     last_logged_prefill_tps: Optional[float] = None
-    lock: threading.Lock = threading.Lock()
+    peak_vram_used_mb: Optional[float] = None
+    lock: threading.Lock = field(default_factory=threading.Lock)
 
 
 def parse_args() -> argparse.Namespace:
@@ -136,7 +137,6 @@ def parse_args() -> argparse.Namespace:
         default=None,
         help="Path to save benchmark results as JSON (appends if file contains a JSON list).",
     )
-
     return parser.parse_args()
 
 
@@ -204,6 +204,60 @@ def monitor_llama_log(
             print(status, end="", flush=True)
 
 
+def query_vram_snapshot(gpu_id: int) -> Optional[dict]:
+    """Queries current VRAM usage for the specified GPU."""
+    if not HAS_PYNVML:
+        return None
+    try:
+        pynvml.nvmlInit()
+        handle = pynvml.nvmlDeviceGetHandleByIndex(gpu_id)
+        info = pynvml.nvmlDeviceGetMemoryInfo(handle)
+        return {
+            "gpu_id": gpu_id,
+            "used_mb": round(info.used / (1024**2), 1),
+            "total_mb": round(info.total / (1024**2), 1),
+            "free_mb": round(info.free / (1024**2), 1),
+            "utilization_pct": round((info.used / info.total) * 100, 1),
+        }
+    except Exception:
+        return None
+    finally:
+        try:
+            pynvml.nvmlShutdown()
+        except Exception:
+            pass
+
+
+def monitor_vram_peak(
+    stop_event: threading.Event,
+    gpu_id: int,
+    metrics: BenchmarkMetrics,
+) -> None:
+    """Polls GPU VRAM during inference to capture peak memory allocation."""
+    if not HAS_PYNVML:
+        return
+    try:
+        pynvml.nvmlInit()
+        handle = pynvml.nvmlDeviceGetHandleByIndex(gpu_id)
+        while not stop_event.is_set():
+            info = pynvml.nvmlDeviceGetMemoryInfo(handle)
+            used_mb = info.used / (1024**2)
+            with metrics.lock:
+                if (
+                    metrics.peak_vram_used_mb is None
+                    or used_mb > metrics.peak_vram_used_mb
+                ):
+                    metrics.peak_vram_used_mb = used_mb
+            time.sleep(0.25)
+    except Exception:
+        pass
+    finally:
+        try:
+            pynvml.nvmlShutdown()
+        except Exception:
+            pass
+
+
 def generate_multi_needle_haystack(target_tokens: int) -> tuple[str, dict[str, str]]:
     """Generates synthetic filler text with 4 needles embedded at specific depths."""
     total_words = int(target_tokens / 1.25)
@@ -235,32 +289,6 @@ def generate_multi_needle_haystack(target_tokens: int) -> tuple[str, dict[str, s
     return " ".join(chunks), secrets
 
 
-def print_vram_utilization(gpu_id: int) -> None:
-    if not HAS_PYNVML:
-        print("[!] pynvml not installed; skipping VRAM check.")
-        return
-
-    try:
-        pynvml.nvmlInit()
-        handle = pynvml.nvmlDeviceGetHandleByIndex(gpu_id)
-        info = pynvml.nvmlDeviceGetMemoryInfo(handle)
-        total_mb = info.total / (1024**2)
-        used_mb = info.used / (1024**2)
-        free_mb = info.free / (1024**2)
-        pct = (info.used / info.total) * 100
-        print(
-            f"[*] GPU {gpu_id} VRAM: {used_mb:,.0f} / {total_mb:,.0f} MB "
-            f"({pct:.1f}% used, {free_mb:,.0f} MB free)"
-        )
-    except Exception as e:
-        print(f"[!] Unable to query GPU {gpu_id} VRAM: {e}")
-    finally:
-        try:
-            pynvml.nvmlShutdown()
-        except Exception:
-            pass
-
-
 def extract_response_parts(message: dict) -> tuple[str, str]:
     """Separates final answer from reasoning trace (supports both API field and <think> tags)."""
     raw_content = (message.get("content") or "").strip()
@@ -272,7 +300,6 @@ def extract_response_parts(message: dict) -> tuple[str, str]:
             reasoning = think_match.group(1).strip()
             raw_content = THINK_TAG_RE.sub("", raw_content).strip()
         elif raw_content.startswith("<think>"):
-            # Handle unclosed <think> tag when truncated by max_tokens
             reasoning = raw_content[len("<think>") :].strip()
             raw_content = ""
 
@@ -307,37 +334,6 @@ def compute_speeds(
             gen_tps = completion_tokens / (end_time - prefill_end)
 
     return prompt_tps, gen_tps
-
-
-def get_vram_stats(gpu_id: int) -> Optional[dict]:
-    if not HAS_PYNVML:
-        print("[!] pynvml not installed; skipping VRAM check.")
-        return None
-
-    try:
-        pynvml.nvmlInit()
-        handle = pynvml.nvmlDeviceGetHandleByIndex(gpu_id)
-        info = pynvml.nvmlDeviceGetMemoryInfo(handle)
-        stats = {
-            "gpu_id": gpu_id,
-            "used_mb": round(info.used / (1024**2), 1),
-            "total_mb": round(info.total / (1024**2), 1),
-            "free_mb": round(info.free / (1024**2), 1),
-            "utilization_pct": round((info.used / info.total) * 100, 1),
-        }
-        print(
-            f"[*] GPU {gpu_id} VRAM: {stats['used_mb']:,.0f} / {stats['total_mb']:,.0f} MB "
-            f"({stats['utilization_pct']:.1f}% used, {stats['free_mb']:,.0f} MB free)"
-        )
-        return stats
-    except Exception as e:
-        print(f"[!] Unable to query GPU {gpu_id} VRAM: {e}")
-        return None
-    finally:
-        try:
-            pynvml.nvmlShutdown()
-        except Exception:
-            pass
 
 
 def save_report(output_path: str, record: dict) -> None:
@@ -392,20 +388,38 @@ def run_benchmark(args: argparse.Namespace) -> None:
     if args.reasoning_effort:
         print(f"[*] Effort:      {args.reasoning_effort}")
     print(f"[*] Endpoint:    {api_url}")
-    vram_stats = get_vram_stats(args.gpu_id)
+
+    baseline_vram = query_vram_snapshot(args.gpu_id)
+    if baseline_vram:
+        print(
+            f"[*] GPU {args.gpu_id} VRAM (baseline): {baseline_vram['used_mb']:,.0f} / "
+            f"{baseline_vram['total_mb']:,.0f} MB ({baseline_vram['utilization_pct']:.1f}%)"
+        )
+    elif not HAS_PYNVML:
+        print("[!] pynvml not installed; skipping VRAM monitoring.")
+
     print(f"[*] Prompt size: {len(prompt):,} chars")
     print("[*] Embedded needles:")
     for label, code in secrets.items():
         print(f"    • {label}: {code}")
 
     metrics = BenchmarkMetrics(start_time=time.time())
+    if baseline_vram:
+        metrics.peak_vram_used_mb = baseline_vram["used_mb"]
+
     stop_event = threading.Event()
-    monitor_thread = threading.Thread(
+    log_thread = threading.Thread(
         target=monitor_llama_log,
         args=(stop_event, args.tokens, metrics, args.log_glob),
         daemon=True,
     )
-    monitor_thread.start()
+    vram_thread = threading.Thread(
+        target=monitor_vram_peak,
+        args=(stop_event, args.gpu_id, metrics),
+        daemon=True,
+    )
+    log_thread.start()
+    vram_thread.start()
 
     try:
         response = requests.post(api_url, json=payload, headers=headers, timeout=None)
@@ -415,7 +429,8 @@ def run_benchmark(args: argparse.Namespace) -> None:
         return
     finally:
         stop_event.set()
-        monitor_thread.join(timeout=1.0)
+        log_thread.join(timeout=1.0)
+        vram_thread.join(timeout=1.0)
 
     end_time = time.time()
     elapsed = end_time - metrics.start_time
@@ -430,6 +445,25 @@ def run_benchmark(args: argparse.Namespace) -> None:
     reasoning_tokens = comp_details.get("reasoning_tokens")
 
     prompt_tps, gen_tps = compute_speeds(data, metrics, end_time)
+
+    with metrics.lock:
+        peak_used_mb = (
+            round(metrics.peak_vram_used_mb, 1) if metrics.peak_vram_used_mb else None
+        )
+
+    vram_report = None
+    if baseline_vram and peak_used_mb is not None:
+        total_mb = baseline_vram["total_mb"]
+        delta_mb = round(max(0.0, peak_used_mb - baseline_vram["used_mb"]), 1)
+        peak_pct = round((peak_used_mb / total_mb) * 100, 1)
+        vram_report = {
+            "gpu_id": args.gpu_id,
+            "baseline_used_mb": baseline_vram["used_mb"],
+            "peak_used_mb": peak_used_mb,
+            "delta_mb": delta_mb,
+            "total_mb": total_mb,
+            "peak_utilization_pct": peak_pct,
+        }
 
     print("\n\n=== BENCHMARK RESULTS ===")
     print(f"Total time:   {elapsed / 60:.2f} min ({elapsed:.1f} s)")
@@ -449,6 +483,14 @@ def run_benchmark(args: argparse.Namespace) -> None:
         speed_parts.append(f"generation {gen_tps:.2f} tok/s")
     if speed_parts:
         print(f"Throughput:   {' | '.join(speed_parts)}")
+
+    if vram_report:
+        print(
+            f"Peak VRAM:    {vram_report['peak_used_mb']:,.0f} / {vram_report['total_mb']:,.0f} MB "
+            f"({vram_report['peak_utilization_pct']:.1f}%, +{vram_report['delta_mb']:,.0f} MB delta)"
+        )
+        if vram_report["peak_utilization_pct"] >= 95.0:
+            print("[!] WARNING: Peak VRAM exceeded 95% — dangerously close to OOM!")
 
     if finish_reason == "length":
         print(
@@ -497,7 +539,7 @@ def run_benchmark(args: argparse.Namespace) -> None:
             "passed_count": passed,
             "total_needles": len(secrets),
             "needles": needle_results,
-            "vram": vram_stats,
+            "vram": vram_report,
             "answer": answer,
             "reasoning": reasoning or None,
         }
