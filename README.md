@@ -1,0 +1,111 @@
+# niah-benchmark
+
+Lightweight CLI tool for running **Multi-Needle-In-A-Haystack (NIAH)** retrieval benchmarks against local OpenAI-compatible LLM servers (such as `llama-server` / Unsloth Studio).
+
+It embeds four sector override codes (`ALPHA`, `BETA`, `GAMMA`, `DELTA`) at fixed depths (`2%`, `35%`, `65%`, `95%`) inside a synthetic context haystack, tracks real-time prefill progress and peak GPU VRAM usage, and verifies exact code retrieval.
+
+## Features
+
+- **Multi-depth needle testing**: Evaluates attention recall across the entire context window (`2%` to `95%`).
+- **Live prefill telemetry**: Tails `llama-server` logs to display a live progress bar, token throughput (`tok/s`), and ETA.
+- **Peak VRAM tracking**: Polls NVIDIA GPU memory via `pynvml` during inference to capture baseline, peak, and delta VRAM usage.
+- **Reasoning model aware**: Separates `<think>...</think>` blocks and `reasoning_content` from the final answer so thinking traces don't cause false-positive needle matches. Supports `--reasoning-effort`.
+- **JSON reporting**: Appends structured run metrics to a JSON file (`-o`) for easy sweep benchmarking.
+
+## Installation
+
+Managed with [uv](https://astral.sh):
+
+```bash
+git clone git remote add origin https://github.com/oversider-kosma/niah-benchmark.git
+cd niah-benchmark
+uv sync
+```
+
+*(Optional)* Set your API key if your local endpoint requires authentication:
+
+```bash
+export UNSLOTH_API_KEY="your-api-key"
+```
+
+## Usage
+
+Run a quick 10k-token check against `http://localhost:8888`:
+
+```bash
+uv run niah-benchmark
+```
+
+Test a 128k context window with high reasoning effort and save results to a file:
+
+```bash
+uv run niah-benchmark \
+  --tokens 128000 \
+  --model local/My-Model-32B \
+  --reasoning-effort high \
+  --max-tokens 4096 \
+  --output results.json
+```
+
+Run a silent context-length sweep:
+
+```bash
+for t in 16000 64000 128000 256000; do
+  uv run niah-benchmark -t "$t" -s -o sweep.json
+done
+```
+
+### CLI Options
+
+| Flag | Description | Default |
+| :--- | :--- | :--- |
+| `-t`, `--tokens` | Target haystack size in tokens | `10000` |
+| `-m`, `--model` | Model identifier (omitted from payload if unset) | `<server default>` |
+| `-u`, `--base-url` | OpenAI-compatible server base URL | `http://localhost:8888` |
+| `--max-tokens` | Maximum generation tokens | `2048` |
+| `--reasoning-effort` | Reasoning effort (`low`, `medium`, `high`) | `None` |
+| `--gpu-id` | NVIDIA GPU index for VRAM polling | `0` |
+| `--log-glob` | Glob pattern for `llama-server` log tailing | `~/.unsloth/studio/logs/llama-server/*.log` |
+| `-o`, `--output` | Save/append run report to a JSON file | `None` |
+| `-v`, `--verbose` | Print full reasoning trace in console output | `False` |
+| `-s`, `--silent` | Suppress stdout (errors still print to stderr) | `False` |
+| `-V`, `--version` | Show version from `pyproject.toml` and exit | — |
+
+## Output Example
+
+```text
+[*] Generating haystack (~65,536 target tokens)...
+[*] Model:       unsloth/Inkling-2-Mini-GGUF
+[*] Endpoint:    http://localhost:8888/v1/chat/completions
+[*] GPU 0 VRAM (baseline): 5,624 / 6,144 MB (91.5%)
+[*] Prompt size: 411,380 chars
+[*] Embedded needles:
+    • ALPHA (start, 2%): ALPHA-490579
+    • BETA (mid-1, 35%): BETA-940652
+    • GAMMA (mid-2, 65%): GAMMA-296781
+    • DELTA (end, 95%): DELTA-826776
+[*] Monitoring server log: llama-1796491626-port-34091-try0.log
+
+
+
+=== BENCHMARK RESULTS ===
+Total time:   15.09 min (905.2 s)
+Tokens:       56764 prompt | 147 completion (120 reasoning)
+Peak VRAM:    5,624 / 6,144 MB (91.5%, +0 MB delta)
+
+[Reasoning Trace]: 443 chars hidden (use -v to display)
+
+[Model Response]:
+ALPHA-490579
+BETA-940652
+GAMMA-296781
+DELTA-826776
+
+=== NEEDLE VERIFICATION ===
+  [PASS] ALPHA (start, 2%): ALPHA-490579
+  [PASS] BETA (mid-1, 35%): BETA-940652
+  [PASS] GAMMA (mid-2, 65%): GAMMA-296781
+  [PASS] DELTA (end, 95%): DELTA-826776
+
+Score: 4/4 needles retrieved.
+```
