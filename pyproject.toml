@@ -1,7 +1,7 @@
 [project]
 name = "niah-benchmark"
-version = "0.2.0"
-description = "Add your description here"
+version = "0.3.0"
+description = "Lightweight CLI tool for running **Multi-Needle-In-A-Haystack (NIAH)** retrieval benchmarks against local OpenAI-compatible LLM servers"
 readme = "README.md"
 authors = [
     { name = "Kosma", email = "oversider.kosma@gmail.com" }

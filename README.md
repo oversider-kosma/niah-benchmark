@@ -69,6 +69,7 @@ done
 | `-o`, `--output` | Save/append run report to a JSON file | `None` |
 | `-v`, `--verbose` | Print full reasoning trace in console output | `False` |
 | `-s`, `--silent` | Suppress stdout (errors still print to stderr) | `False` |
+| `-l`, `--list-models` | List available models on the endpoint and exit | `False` |
 | `-V`, `--version` | Show version from `pyproject.toml` and exit | — |
 
 ## Output Example

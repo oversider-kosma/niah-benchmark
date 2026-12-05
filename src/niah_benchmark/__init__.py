@@ -167,6 +167,12 @@ def parse_args() -> argparse.Namespace:
         help="Suppress console output (useful with -o/--output).",
     )
     parser.add_argument(
+        "-l",
+        "--list-models",
+        action="store_true",
+        help="Query the endpoint for available models and exit.",
+    )
+    parser.add_argument(
         "-V",
         "--version",
         action="version",
@@ -388,6 +394,47 @@ def save_report(output_path: str, record: dict) -> None:
     print(f"[*] Report saved to: {output_path} (total runs in file: {len(records)})")
 
 
+def list_available_models(base_url: str) -> None:
+    models_url = f"{base_url.rstrip('/')}/v1/models"
+    api_key = os.getenv("UNSLOTH_API_KEY", "").strip()
+
+    headers = {"Content-Type": "application/json"}
+    if api_key:
+        headers["Authorization"] = f"Bearer {api_key}"
+
+    try:
+        response = requests.get(models_url, headers=headers, timeout=15)
+        response.raise_for_status()
+        payload = response.json()
+    except requests.exceptions.RequestException as e:
+        print(f"[ERROR] Failed to fetch models from {models_url}: {e}", file=sys.stderr)
+        sys.exit(1)
+
+    models = payload.get("data") or []
+    if not models:
+        print(f"[*] Endpoint {models_url} returned an empty model list.")
+        return
+
+    print(f"[*] Available models at {base_url}:")
+    for item in models:
+        model_id = item.get("id", "<unknown>")
+        meta = item.get("meta") or {}
+
+        # Extract context length across common OpenAI-compatible server formats
+        ctx = (
+            meta.get("n_ctx")
+            or meta.get("n_ctx_train")
+            or item.get("context_length")
+            or item.get("max_model_len")
+            or item.get("max_context_length")
+        )
+
+        if ctx:
+            print(f"  • {model_id}  (context: {int(ctx):,} tokens)")
+        else:
+            print(f"  • {model_id}")
+
+
 def run_benchmark(args: argparse.Namespace) -> None:
     api_url = f"{args.base_url.rstrip('/')}/v1/chat/completions"
     api_key = os.getenv("UNSLOTH_API_KEY", "").strip()
@@ -585,6 +632,10 @@ def run_benchmark(args: argparse.Namespace) -> None:
 
 def main() -> None:
     args = parse_args()
+    if args.list_models:
+        list_available_models(args.base_url)
+        return
+
     if args.silent:
         with open(os.devnull, "w", encoding="utf-8") as devnull:
             with contextlib.redirect_stdout(devnull):
