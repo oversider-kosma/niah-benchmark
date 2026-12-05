@@ -96,6 +96,10 @@ def get_version() -> str:
         return "0.0.0-dev"
 
 
+def get_api_key() -> str:
+    return (os.getenv("NIAH_API_KEY") or os.getenv("OPENAI_API_KEY") or "").strip()
+
+
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description="Run a Multi-Needle-In-A-Haystack (NIAH) retrieval benchmark.",
@@ -396,7 +400,7 @@ def save_report(output_path: str, record: dict) -> None:
 
 def list_available_models(base_url: str) -> None:
     models_url = f"{base_url.rstrip('/')}/v1/models"
-    api_key = os.getenv("UNSLOTH_API_KEY", "").strip()
+    api_key = get_api_key()
 
     headers = {"Content-Type": "application/json"}
     if api_key:
@@ -437,11 +441,11 @@ def list_available_models(base_url: str) -> None:
 
 def run_benchmark(args: argparse.Namespace) -> None:
     api_url = f"{args.base_url.rstrip('/')}/v1/chat/completions"
-    api_key = os.getenv("UNSLOTH_API_KEY", "").strip()
+    api_key = get_api_key()
 
     if not api_key:
         print(
-            "[!] Warning: UNSLOTH_API_KEY is not set. Sending unauthenticated request."
+            "[!] Warning: Neither NIAH_API_KEY nor OPENAI_API_KEY is set. Sending unauthenticated request."
         )
 
     haystack, secrets = generate_multi_needle_haystack(args.tokens)

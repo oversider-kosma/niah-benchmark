@@ -25,8 +25,10 @@ uv sync
 *(Optional)* Set your API key if your local endpoint requires authentication:
 
 ```bash
-export UNSLOTH_API_KEY="your-api-key"
+export NIAH_API_KEY="your-api-key"
 ```
+`OPENAI_API_KEY` is also supported.
+
 
 ## Usage
 
