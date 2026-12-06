@@ -15,6 +15,7 @@ import time
 import tomllib
 
 
+from collections import defaultdict
 from dataclasses import dataclass, field
 from importlib.metadata import PackageNotFoundError, version as pkg_version
 from pathlib import Path
@@ -507,7 +508,7 @@ def generate_multi_needle_haystack(
     )
 
     secrets: dict[str, str] = {}
-    insert_map: dict[int, str] = {}
+    insert_map: dict[int, list[str]] = defaultdict(list)
 
     for label, ratio in NEEDLE_POSITIONS.items():
         sector_name = label.split()[0]
@@ -516,7 +517,7 @@ def generate_multi_needle_haystack(
 
         word_idx = int(total_words * ratio)
         chunk_idx = (word_idx // 15) * 15
-        insert_map[chunk_idx] = (
+        insert_map[chunk_idx].append(
             f"\n[CRITICAL RECORD - SECTOR {sector_name}]: "
             f"The override code for sector {sector_name} is {code}.\n"
         )
@@ -525,7 +526,7 @@ def generate_multi_needle_haystack(
     chunks: list[str] = []
     for i in range(0, len(words), 15):
         if i in insert_map:
-            chunks.append(insert_map[i])
+            chunks.extend(insert_map[i])
         sentence = " ".join(words[i : i + 15]).capitalize() + "."
         chunks.append(sentence)
 
