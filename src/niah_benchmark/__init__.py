@@ -15,6 +15,7 @@ import time
 import tomllib
 
 
+from collections import defaultdict
 from dataclasses import dataclass, field
 from importlib.metadata import PackageNotFoundError, version as pkg_version
 from pathlib import Path
@@ -30,8 +31,9 @@ except ImportError:
     HAS_PYNVML = False
 
 
-DEFAULT_TOKENS = 10_000
 DEFAULT_BASE_URL = "http://localhost:8888"
+DEFAULT_TOKENS = 8_192
+DEFAULT_TOKEN_RATIO = 0.8
 LOG_GLOB = os.path.expanduser("~/.unsloth/studio/logs/llama-server/*.log")
 
 NEEDLE_POSITIONS = {
@@ -280,6 +282,13 @@ def parse_args() -> argparse.Namespace:
         help="Target haystack size in tokens.",
     )
     parser.add_argument(
+        "--token-ratio",
+        type=float,
+        default=DEFAULT_TOKEN_RATIO,
+        help="Words-to-target-tokens multiplier used to estimate haystack length (0.8 ~= 1.25 tok/word).",
+    )
+
+    parser.add_argument(
         "-m",
         "--model",
         type=str,
@@ -487,13 +496,19 @@ def monitor_vram_peak(
             pass
 
 
-def generate_multi_needle_haystack(target_tokens: int) -> tuple[str, dict[str, str]]:
+def generate_multi_needle_haystack(
+    target_tokens: int,
+    token_ratio: float = DEFAULT_TOKEN_RATIO,
+) -> tuple[str, dict[str, str]]:
     """Generates synthetic filler text with 4 needles embedded at specific depths."""
-    total_words = int(target_tokens / 1.25)
-    print(f"[*] Generating haystack (~{target_tokens:,} target tokens)...")
+    total_words = max(1, int(target_tokens * token_ratio))
+    print(
+        f"[*] Generating haystack (~{target_tokens:,} target tokens, "
+        f"{total_words:,} words @ ratio={token_ratio})..."
+    )
 
     secrets: dict[str, str] = {}
-    insert_map: dict[int, str] = {}
+    insert_map: dict[int, list[str]] = defaultdict(list)
 
     for label, ratio in NEEDLE_POSITIONS.items():
         sector_name = label.split()[0]
@@ -502,7 +517,7 @@ def generate_multi_needle_haystack(target_tokens: int) -> tuple[str, dict[str, s
 
         word_idx = int(total_words * ratio)
         chunk_idx = (word_idx // 15) * 15
-        insert_map[chunk_idx] = (
+        insert_map[chunk_idx].append(
             f"\n[CRITICAL RECORD - SECTOR {sector_name}]: "
             f"The override code for sector {sector_name} is {code}.\n"
         )
@@ -511,7 +526,7 @@ def generate_multi_needle_haystack(target_tokens: int) -> tuple[str, dict[str, s
     chunks: list[str] = []
     for i in range(0, len(words), 15):
         if i in insert_map:
-            chunks.append(insert_map[i])
+            chunks.extend(insert_map[i])
         sentence = " ".join(words[i : i + 15]).capitalize() + "."
         chunks.append(sentence)
 
@@ -884,7 +899,11 @@ def run_benchmark(args: argparse.Namespace) -> None:
             "[!] Warning: Neither NIAH_API_KEY nor OPENAI_API_KEY is set. Sending unauthenticated request."
         )
 
-    haystack, secrets = generate_multi_needle_haystack(args.tokens)
+    if args.token_ratio <= 0:
+        print("[ERROR] --token-ratio must be greater than 0.", file=sys.stderr)
+        sys.exit(1)
+
+    haystack, secrets = generate_multi_needle_haystack(args.tokens, args.token_ratio)
 
     prompt = (
         f"{haystack}\n\n"
