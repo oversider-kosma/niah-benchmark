@@ -13,12 +13,14 @@ from niah_benchmark.defaults import (
 
 
 def _generate_synthetic_log_lines(total_words: int) -> list[str]:
-    """Builds realistic pseudo-log lines with timestamps, services, and distractors."""
+    """Builds realistic pseudo-log lines calibrated for BPE punctuation density."""
     lines: list[str] = []
-    words_generated = 0
+    # Timestamps, brackets, and hex IDs tokenize ~3x denser than plain words (~3.6 chars/token),
+    # so we budget by effective word-equivalents (1 word-equiv ~= 4.5 chars) to match target_tokens.
+    effective_words = 0
     step = 0
 
-    while words_generated < total_words:
+    while effective_words < total_words:
         step += 1
         hour = (step // 3600) % 24
         minute = (step // 60) % 60
@@ -29,7 +31,6 @@ def _generate_synthetic_log_lines(total_words: int) -> list[str]:
         level = random.choice(HAYSTACK_LOG_LEVELS)
         service = random.choice(HAYSTACK_SERVICES)
 
-        # Periodically inject structurally similar distractor lines
         if step % 17 == 0:
             fake_sector = random.choice(HAYSTACK_DISTRACTOR_SECTORS)
             ref_id = random.randint(100000, 999999)
@@ -44,7 +45,8 @@ def _generate_synthetic_log_lines(total_words: int) -> list[str]:
             msg = f'[{ts}] [{level}] [{service}] req={req_id} msg="{phrase}"'
 
         lines.append(msg)
-        words_generated += len(msg.split())
+        # Count punctuation-heavy log prefixes accurately (~4.5 chars per word-equivalent)
+        effective_words += max(len(msg.split()), len(msg) // 4)
 
     return lines
 
