@@ -11,7 +11,7 @@ def save_report(output_path: str, record: dict) -> None:
             with open(output_path, "r", encoding="utf-8") as f:
                 existing = json.load(f)
             records = existing if isinstance(existing, list) else [existing]
-        except Exception:
+        except OSError, json.JSONDecodeError:
             records = []
 
     records.append(record)
@@ -28,7 +28,7 @@ def load_report_records(report_path: str) -> list[dict]:
     try:
         with open(report_path, "r", encoding="utf-8") as f:
             data = json.load(f)
-    except Exception as e:
+    except (OSError, json.JSONDecodeError) as e:
         print(f"[ERROR] Failed to parse JSON report: {e}", file=sys.stderr)
         sys.exit(1)
 

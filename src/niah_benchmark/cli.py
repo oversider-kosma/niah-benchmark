@@ -140,9 +140,11 @@ def main() -> None:
             return
 
         if args.silent:
-            with open(os.devnull, "w", encoding="utf-8") as devnull:
-                with contextlib.redirect_stdout(devnull):
-                    run_benchmark(args)
+            with (
+                open(os.devnull, "w", encoding="utf-8") as devnull,
+                contextlib.redirect_stdout(devnull),
+            ):
+                run_benchmark(args)
         else:
             run_benchmark(args)
     except KeyboardInterrupt:

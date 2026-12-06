@@ -2,7 +2,6 @@ import json
 import re
 import sys
 import time
-from typing import Optional
 
 import requests
 
@@ -63,14 +62,14 @@ def execute_chat_completion(
 
     content_parts: list[str] = []
     reasoning_parts: list[str] = []
-    finish_reason: Optional[str] = None
+    finish_reason: str | None = None
     usage: dict = {}
     timings: dict = {}
 
-    for raw_line in response.iter_lines(decode_unicode=True):
+    for raw_line in response.iter_lines():
         if not raw_line:
             continue
-        line = raw_line.strip()
+        line = raw_line.decode("utf-8").strip()
         if not line.startswith("data:"):
             continue
 

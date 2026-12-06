@@ -2,8 +2,9 @@ import os
 import re
 import threading
 import time
+from contextlib import suppress
 from dataclasses import dataclass, field
-from typing import Optional
+from typing import Any
 
 from niah_benchmark.utils import format_duration, get_latest_log_file
 
@@ -25,14 +26,14 @@ PROGRESS_RE = re.compile(
 @dataclass
 class BenchmarkMetrics:
     start_time: float
-    first_token_time: Optional[float] = None
-    prefill_end_time: Optional[float] = None
-    last_logged_prefill_tps: Optional[float] = None
-    log_progress: Optional[float] = None
-    log_n_tokens: Optional[int] = None
-    log_total_tokens: Optional[int] = None
+    first_token_time: float | None = None
+    prefill_end_time: float | None = None
+    last_logged_prefill_tps: float | None = None
+    log_progress: float | None = None
+    log_n_tokens: int | None = None
+    log_total_tokens: int | None = None
     stream_chunks: int = 0
-    peak_vram_used_mb: Optional[float] = None
+    peak_vram_used_mb: float | None = None
     lock: threading.Lock = field(default_factory=threading.Lock)
 
 
@@ -43,12 +44,12 @@ def monitor_progress_and_logs(
     log_glob: str,
 ) -> None:
     """Tails llama-server logs (auto-switching if a newer log appears) and renders live status."""
-    current_log_path: Optional[str] = None
+    current_log_path: str | None = None
     log_file = None
     is_initial_attach = True
 
-    last_n_tok: Optional[int] = None
-    last_n_tok_time: Optional[float] = None
+    last_n_tok: int | None = None
+    last_n_tok_time: float | None = None
 
     spinner = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"]
     spin_idx = 0
@@ -73,7 +74,7 @@ def monitor_progress_and_logs(
                     log_file = None
 
                 try:
-                    new_file = open(latest_path, "r", encoding="utf-8", errors="ignore")
+                    new_file = open(latest_path, "r", encoding="utf-8", errors="ignore")  # noqa: SIM115
                     if is_initial_attach:
                         new_file.seek(0, os.SEEK_END)
                     else:
@@ -196,7 +197,7 @@ def monitor_progress_and_logs(
                 pass
 
 
-def query_vram_snapshot(gpu_id: int) -> Optional[dict]:
+def query_vram_snapshot(gpu_id: int) -> dict[str, Any] | None:
     """Queries current VRAM usage for the specified GPU."""
     if not HAS_PYNVML:
         return None
@@ -204,20 +205,24 @@ def query_vram_snapshot(gpu_id: int) -> Optional[dict]:
         pynvml.nvmlInit()
         handle = pynvml.nvmlDeviceGetHandleByIndex(gpu_id)
         info = pynvml.nvmlDeviceGetMemoryInfo(handle)
+
+        used = int(info.used)
+        total = int(info.total)
+        free = int(info.free)
+        mb = 1024**2
+
         return {
             "gpu_id": gpu_id,
-            "used_mb": round(info.used / (1024**2), 1),
-            "total_mb": round(info.total / (1024**2), 1),
-            "free_mb": round(info.free / (1024**2), 1),
-            "utilization_pct": round((info.used / info.total) * 100, 1),
+            "used_mb": round(used / mb, 1),
+            "total_mb": round(total / mb, 1),
+            "free_mb": round(free / mb, 1),
+            "utilization_pct": round((used / total) * 100, 1) if total > 0 else 0.0,
         }
-    except Exception:
+    except pynvml.NVMLError:
         return None
     finally:
-        try:
+        with suppress(pynvml.NVMLError):
             pynvml.nvmlShutdown()
-        except Exception:
-            pass
 
 
 def monitor_vram_peak(
@@ -228,33 +233,32 @@ def monitor_vram_peak(
     """Polls GPU VRAM during inference to capture peak memory allocation."""
     if not HAS_PYNVML:
         return
-    try:
+
+    mb = 1024**2
+    with suppress(pynvml.NVMLError):
         pynvml.nvmlInit()
-        handle = pynvml.nvmlDeviceGetHandleByIndex(gpu_id)
-        while not stop_event.is_set():
-            info = pynvml.nvmlDeviceGetMemoryInfo(handle)
-            used_mb = info.used / (1024**2)
-            with metrics.lock:
-                if (
-                    metrics.peak_vram_used_mb is None
-                    or used_mb > metrics.peak_vram_used_mb
-                ):
-                    metrics.peak_vram_used_mb = used_mb
-            time.sleep(0.25)
-    except Exception:
-        pass
-    finally:
         try:
-            pynvml.nvmlShutdown()
-        except Exception:
-            pass
+            handle = pynvml.nvmlDeviceGetHandleByIndex(gpu_id)
+            while not stop_event.is_set():
+                info = pynvml.nvmlDeviceGetMemoryInfo(handle)
+                used_mb = int(info.used) / mb
+                with metrics.lock:
+                    if (
+                        metrics.peak_vram_used_mb is None
+                        or used_mb > metrics.peak_vram_used_mb
+                    ):
+                        metrics.peak_vram_used_mb = used_mb
+                stop_event.wait(0.25)
+        finally:
+            with suppress(pynvml.NVMLError):
+                pynvml.nvmlShutdown()
 
 
 def compute_speeds(
     data: dict,
     metrics: BenchmarkMetrics,
     end_time: float,
-) -> tuple[Optional[float], Optional[float], Optional[float]]:
+) -> tuple[float | None, float | None, float | None]:
     """Returns (prompt_tps, generation_tps, ttft_sec)."""
     timings = data.get("timings") or {}
     usage = data.get("usage") or {}

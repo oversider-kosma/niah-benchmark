@@ -1,21 +1,19 @@
 import glob
 import os
 import tomllib
+from contextlib import suppress
 from importlib.metadata import PackageNotFoundError
 from importlib.metadata import version as pkg_version
 from pathlib import Path
-from typing import Optional
 
 
 def get_version() -> str:
     pyproject_path = Path(__file__).resolve().parents[2] / "pyproject.toml"
     if tomllib and pyproject_path.is_file():
-        try:
+        with suppress(Exception):
             with open(pyproject_path, "rb") as f:
                 data = tomllib.load(f)
             return data.get("project", {}).get("version", "0.0.0-dev")
-        except Exception:
-            pass
 
     try:
         return pkg_version("niah-benchmark")
@@ -27,7 +25,7 @@ def get_api_key() -> str:
     return (os.getenv("NIAH_API_KEY") or os.getenv("OPENAI_API_KEY") or "").strip()
 
 
-def get_latest_log_file(pattern: str) -> Optional[str]:
+def get_latest_log_file(pattern: str) -> str | None:
     files = glob.glob(pattern)
     return max(files, key=os.path.getmtime) if files else None
 
