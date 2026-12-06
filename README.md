@@ -6,7 +6,7 @@ It embeds four sector override codes (`ALPHA`, `BETA`, `GAMMA`, `DELTA`) at fixe
 
 ## Features
 
-- **Multi-depth needle testing**: Evaluates attention recall across the entire context window (`2%` to `95%`).
+- **Multi-depth needle testing**: Evaluates attention recall across the entire context window. Embeds 4 sector override codes (`2%` to `95%` depth) inside realistic synthetic system logs (complete with timestamps, service names, and distractor records) or any custom text file.
 - **Hybrid live telemetry & TTFT**: Uses SSE streaming (with automatic fallback to standard JSON) to measure **Time To First Token (TTFT)** and display live generation progress (`ch/s`) across any OpenAI-compatible backend. When running locally with `llama-server`, it also tails server logs to render a real-time prefill progress bar and ETA.
 - **Peak VRAM tracking**: Polls NVIDIA GPU memory via `pynvml` during inference to capture baseline, peak, and delta VRAM usage.
 - **Reasoning model aware**: Separates `<think>...</think>` blocks and `reasoning_content` from the final answer so thinking traces don't cause false-positive needle matches. Supports `--reasoning-effort`.
@@ -53,6 +53,15 @@ uv run niah-benchmark \
   --output results.json
 ```
 
+
+Use a custom text file (e.g., a book or real production logs) as the haystack:
+
+```bash
+uv run niah-benchmark --tokens 64000 --haystack-file ./my_corpus.txt
+```
+
+
+
 Run a silent context-length sweep:
 
 ```bash
@@ -84,6 +93,7 @@ uv run niah-benchmark -l
 | `-u`, `--base-url` | OpenAI-compatible server base URL | `http://localhost:8888` |
 | `--max-tokens` | Maximum generation tokens | `2048` |
 | `--reasoning-effort` | Reasoning effort (`low`, `medium`, `high`) | `None` |
+| `--haystack-file` | Path to a custom text file to use as haystack instead of synthetic logs | `None` |
 | `--gpu-id` | NVIDIA GPU index for VRAM polling | `0` |
 | `--log-glob` | Glob pattern for `llama-server` log tailing | `~/.unsloth/studio/logs/llama-server/*.log` |
 | `-o`, `--output` | Save/append run report to a JSON file | `None` |
