@@ -241,7 +241,7 @@ def monitor_progress_and_logs(
             spin_idx += 1
             time.sleep(0.15)
     finally:
-        print(f"\r{' '.ljust(last_len)}", end="", flush=True)
+        print(f"\r{' '.ljust(last_len)}\r", end="", flush=True)
         if log_file:
             try:
                 log_file.close()
@@ -1094,24 +1094,32 @@ def run_benchmark(args: argparse.Namespace) -> None:
 
 def main() -> None:
     args = parse_args()
-    if args.read_report:
-        render_report_table(args.read_report)
-        return
+    try:
+        if args.read_report:
+            render_report_table(args.read_report)
+            return
 
-    if args.read_report_to_csv:
-        render_report_csv(args.read_report_to_csv)
-        return
+        if args.read_report_to_csv:
+            render_report_csv(args.read_report_to_csv)
+            return
 
-    if args.list_models:
-        list_available_models(args.base_url)
-        return
+        if args.list_models:
+            list_available_models(args.base_url)
+            return
 
-    if args.silent:
-        with open(os.devnull, "w", encoding="utf-8") as devnull:
-            with contextlib.redirect_stdout(devnull):
-                run_benchmark(args)
-    else:
-        run_benchmark(args)
+        if args.silent:
+            with open(os.devnull, "w", encoding="utf-8") as devnull:
+                with contextlib.redirect_stdout(devnull):
+                    run_benchmark(args)
+        else:
+            run_benchmark(args)
+    except KeyboardInterrupt:
+        if not args.silent:
+            print(
+                "\r" + " " * 100 + "\r[!] Benchmark interrupted by user.",
+                file=sys.stderr,
+            )
+        sys.exit(130)
 
 
 if __name__ == "__main__":
