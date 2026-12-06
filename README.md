@@ -21,7 +21,7 @@ It embeds four sector override codes (`ALPHA`, `BETA`, `GAMMA`, `DELTA`) at fixe
 Managed with [uv](https://astral.sh):
 
 ```bash
-git clone git remote add origin https://github.com/oversider-kosma/niah-benchmark.git
+git clone https://github.com/oversider-kosma/niah-benchmark.git
 cd niah-benchmark
 uv sync
 ```
