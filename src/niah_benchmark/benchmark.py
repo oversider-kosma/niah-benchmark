@@ -1,4 +1,5 @@
 import argparse
+import os
 import sys
 import threading
 import time
@@ -32,7 +33,15 @@ def run_benchmark(args: argparse.Namespace) -> None:
         print("[ERROR] --token-ratio must be greater than 0.", file=sys.stderr)
         sys.exit(1)
 
-    haystack, secrets = generate_multi_needle_haystack(args.tokens, args.token_ratio)
+    if args.haystack_file and not os.path.isfile(args.haystack_file):
+        print(f"[ERROR] Haystack file not found: {args.haystack_file}", file=sys.stderr)
+        sys.exit(1)
+
+    haystack, secrets = generate_multi_needle_haystack(
+        args.tokens,
+        args.token_ratio,
+        haystack_file=args.haystack_file,
+    )
 
     prompt = (
         f"{haystack}\n\n"
@@ -217,5 +226,6 @@ def run_benchmark(args: argparse.Namespace) -> None:
             "vram": vram_report,
             "answer": answer,
             "reasoning": reasoning or None,
+            "haystack_source": args.haystack_file or "synthetic_logs",
         }
         save_report(args.output, report)

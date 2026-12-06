@@ -80,6 +80,14 @@ def parse_args() -> argparse.Namespace:
         help="Set reasoning effort level for thinking models (omitted if not set).",
     )
     parser.add_argument(
+        "--haystack-file",
+        type=str,
+        default=None,
+        metavar="FILE",
+        help="Path to an external text file to use as haystack instead of synthetic logs.",
+    )
+
+    parser.add_argument(
         "-o",
         "--output",
         type=str,
