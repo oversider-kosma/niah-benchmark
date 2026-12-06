@@ -8,7 +8,10 @@ import requests
 from niah_benchmark.telemetry import BenchmarkMetrics
 from niah_benchmark.utils import get_api_key
 
-THINK_TAG_RE = re.compile(r"<think>(.*?)</think>", re.DOTALL)
+# Some backends render thinking tags with inner spaces (`< think>`, `< /think>`),
+# so both regexes tolerate optional whitespace inside the angle brackets.
+THINK_OPEN_RE = re.compile(r"<\s*think\s*>")
+THINK_TAG_RE = re.compile(r"<\s*think\s*>(.*?)<\s*/\s*think\s*>", re.DOTALL)
 
 
 def extract_response_parts(message: dict) -> tuple[str, str]:
@@ -16,14 +19,17 @@ def extract_response_parts(message: dict) -> tuple[str, str]:
     raw_content = (message.get("content") or "").strip()
     reasoning = (message.get("reasoning_content") or "").strip()
 
-    if not reasoning and "<think>" in raw_content:
+    if not reasoning and THINK_OPEN_RE.search(raw_content):
         think_match = THINK_TAG_RE.search(raw_content)
         if think_match:
             reasoning = think_match.group(1).strip()
             raw_content = THINK_TAG_RE.sub("", raw_content).strip()
-        elif raw_content.startswith("<think>"):
-            reasoning = raw_content[len("<think>") :].strip()
-            raw_content = ""
+        else:
+            # Unclosed tag: everything after the opening tag is the trace.
+            open_match = THINK_OPEN_RE.match(raw_content)
+            if open_match:
+                reasoning = raw_content[open_match.end() :].strip()
+                raw_content = ""
 
     return raw_content, reasoning
 
