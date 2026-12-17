@@ -1,10 +1,12 @@
 [project]
 name = "niah-benchmark"
 version = "0.8.0"
-description = "Lightweight CLI tool for running **Multi-Needle-In-A-Haystack (NIAH)** retrieval benchmarks against local OpenAI-compatible LLM servers"
+description = "Lightweight CLI/GUI tool for running Multi-Needle-In-A-Haystack (NIAH) retrieval benchmarks against local OpenAI-compatible LLM servers"
 readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE.md"]
 authors = [
-    { name = "Kosma", email = "oversider.kosma@gmail.com" }
+    { name = "Constantine Kosmachevski", email = "oversider.kosma@gmail.com" }
 ]
 requires-python = ">=3.14"
 dependencies = [
