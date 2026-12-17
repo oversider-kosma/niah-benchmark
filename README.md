@@ -166,4 +166,4 @@ Score: 4/4 needles retrieved.
 
 Run `uv run niah-benchmark -g` to open the desktop application. All configuration parameters mirror the CLI flags and can be pre-populated directly from the command line or environment variables (`NIAH_API_KEY` / `OPENAI_API_KEY`):
 
-![NIAH Benchmark GUI](docs/assets/gui.png)
+![NIAH Benchmark GUI](https://raw.githubusercontent.com/oversider-kosma/niah-benchmark/main/docs/assets/gui.png)

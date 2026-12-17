@@ -20,7 +20,7 @@ jobs:
       - name: Install uv
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
-          python-version: "3.14"
+          python-version-file: .python-version
           enable-cache: true
 
       - name: Sync dependencies and run unit tests
@@ -44,13 +44,14 @@ jobs:
       - name: Install uv
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
-          python-version: "3.14"
+          python-version-file: .python-version
 
       - name: Build wheel and sdist
         run: uv build
 
       - name: Publish package to PyPI
         uses: pypa/gh-action-pypi-publish@release/v1
+
   build-binaries:
     name: Build Standalone Binary (${{ matrix.os }})
     needs: test
@@ -60,11 +61,9 @@ jobs:
       matrix:
         include:
           - os: ubuntu-latest
-            python: cpython-3.14.11-linux-x86_64-gnu
             artifact_name: niah-benchmark-linux-x86_64
             extra_flags: ""
           - os: windows-latest
-            python: cpython-3.14.11-windows-x86_64-msvc
             artifact_name: niah-benchmark-windows-x86_64.exe
             extra_flags: --windows-icon-from-ico=src/niah_benchmark/gui/assets/icon.ico
 
@@ -77,19 +76,21 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends patchelf libx11-6 libxext6 libxrender1 libxft2 libfontconfig1
 
-      - name: Install uv and standard GIL Python 3.14.11
+      - name: Install uv and Python
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
-          python-version: ${{ matrix.python }}
+          python-version-file: .python-version
           enable-cache: true
 
       - name: Install dependencies
         run: uv sync --locked --dev
 
       - name: Compile with Nuitka
+        shell: bash
         run: |
           uv run python -m nuitka \
             --onefile \
+            --assume-yes-for-downloads \
             --enable-plugin=tk-inter \
             --include-package=niah_benchmark \
             --include-package-data=niah_benchmark \
