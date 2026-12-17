@@ -20,7 +20,6 @@ jobs:
       - name: Install uv
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
-          python-version-file: .python-version
           enable-cache: true
 
       - name: Sync dependencies and run unit tests
@@ -43,8 +42,6 @@ jobs:
 
       - name: Install uv
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-        with:
-          python-version-file: .python-version
 
       - name: Build wheel and sdist
         run: uv build
@@ -79,7 +76,6 @@ jobs:
       - name: Install uv and Python
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
-          python-version-file: .python-version
           enable-cache: true
 
       - name: Install dependencies
