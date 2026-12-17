@@ -1,6 +1,6 @@
 # niah-benchmark
 
-Lightweight CLI tool for running **Multi-Needle-In-A-Haystack (NIAH)** retrieval benchmarks against local OpenAI-compatible LLM servers (such as `llama-server` / Unsloth Studio).
+Lightweight CLI/GUI tool for running **Multi-Needle-In-A-Haystack (NIAH)** retrieval benchmarks against local OpenAI-compatible LLM servers (such as `llama-server` / Unsloth Studio).
 
 It embeds four sector override codes (`ALPHA`, `BETA`, `GAMMA`, `DELTA`) at fixed depths (`2%`, `35%`, `65%`, `95%`) inside a synthetic context haystack, tracks real-time prefill progress and peak GPU VRAM usage, and verifies exact code retrieval.
 
@@ -13,6 +13,7 @@ It embeds four sector override codes (`ALPHA`, `BETA`, `GAMMA`, `DELTA`) at fixe
 - **JSON reporting**: Appends structured run metrics to a JSON file (`-o`) for easy sweep benchmarking.
 - **Report viewer**: render saved JSON reports as formatted CLI tables (`-r`) or CSV (`--read-report-to-csv`).
 - **Model discovery**: Query available models on the endpoint (`-l`).
+- **Optional Desktop GUI**: a CustomTkinter interface (`-g` / `--gui`) that mirrors all CLI options, displays live token streaming, dark/light themes, and includes a built-in report viewer with CSV export.
 
 
 
@@ -83,10 +84,18 @@ List available models on the server:
 uv run niah-benchmark -l
 ```
 
+Launch the graphical interface (optionally pre-filling fields from CLI flags):
+
+```bash
+uv run niah-benchmark -g
+uv run niah-benchmark --gui --tokens 32768 --model local/My-Model-32B
+```
+
 ### CLI Options
 
 | Flag | Description | Default |
 | :--- | :--- | :--- |
+| `-g`, `--gui` | Launch the graphical user interface | `False` |
 | `-t`, `--tokens` | Target haystack size in tokens | `8192` |
 | `--token-ratio` | Words-per-token ratio for haystack length estimation | `0.8` |
 | `-m`, `--model` | Model identifier (omitted from payload if unset) | `<server default>` |
@@ -152,3 +161,9 @@ DELTA-971472
 Score: 4/4 needles retrieved.
 
 ```
+
+## GUI
+
+Run `uv run niah-benchmark -g` to open the desktop application. All configuration parameters mirror the CLI flags and can be pre-populated directly from the command line or environment variables (`NIAH_API_KEY` / `OPENAI_API_KEY`):
+
+![NIAH Benchmark GUI](docs/assets/gui.png)

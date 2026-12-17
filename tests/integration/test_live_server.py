@@ -13,7 +13,6 @@ import sys
 import time
 
 import pytest
-
 from niah_benchmark.client import execute_chat_completion, list_available_models
 from niah_benchmark.telemetry import BenchmarkMetrics
 from niah_benchmark.utils import get_api_key
@@ -31,15 +30,12 @@ def _auth_headers() -> dict:
     return headers
 
 
-def test_list_models(base_url, capsys):
+def test_list_models(base_url):
     """In-process: the endpoint exposes a non-empty model list."""
-    list_available_models(base_url)
+    models = list_available_models(base_url)
 
-    out = capsys.readouterr().out
-    assert "empty model list" not in out
-    # Rendered entries look like "  • <model-id>..."
-    bullets = [line for line in out.splitlines() if line.strip().startswith("•")]
-    assert bullets, f"no models rendered; output was:\n{out}"
+    assert models, "endpoint returned an empty model list"
+    assert all(m.id for m in models)
 
 
 def test_chat_completion_small(base_url):
