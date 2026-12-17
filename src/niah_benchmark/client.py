@@ -168,14 +168,14 @@ def execute_chat_completion(
         response.close()
 
 
-def list_available_models(base_url: str) -> list[ModelInfo]:
+def list_available_models(base_url: str, api_key: str | None = None) -> list[ModelInfo]:
     """Queries the endpoint for available models and returns structured ModelInfo items."""
     models_url = f"{base_url.rstrip('/')}/v1/models"
-    api_key = get_api_key()
+    resolved_key = get_api_key() if api_key is None else api_key.strip()
 
     headers = {"Content-Type": "application/json"}
-    if api_key:
-        headers["Authorization"] = f"Bearer {api_key}"
+    if resolved_key:
+        headers["Authorization"] = f"Bearer {resolved_key}"
 
     try:
         response = requests.get(models_url, headers=headers, timeout=15)

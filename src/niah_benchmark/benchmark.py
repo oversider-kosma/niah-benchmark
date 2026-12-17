@@ -40,7 +40,7 @@ def run_benchmark(
         raise ConfigurationError(f"Haystack file not found: {config.haystack_file}")
 
     api_url = f"{config.base_url.rstrip('/')}/v1/chat/completions"
-    api_key = get_api_key()
+    api_key = get_api_key() if config.api_key is None else config.api_key.strip()
     warnings: list[str] = []
 
     def emit_warning(msg: str) -> None:

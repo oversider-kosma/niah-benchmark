@@ -138,6 +138,23 @@ class TestRunBenchmarkValidation:
         _, headers, _ = bench_mocks["completion_calls"][0]
         assert headers["Authorization"] == "Bearer sk-secret"
 
+    def test_explicit_api_key_overrides_environment(self, monkeypatch, bench_mocks):
+        monkeypatch.setattr(benchmark, "get_api_key", lambda: "sk-from-env")
+        run_benchmark(make_config(api_key="sk-from-gui"))
+
+        _, headers, _ = bench_mocks["completion_calls"][0]
+        assert headers["Authorization"] == "Bearer sk-from-gui"
+
+    def test_explicit_empty_api_key_disables_env_fallback(
+        self, monkeypatch, bench_mocks
+    ):
+        monkeypatch.setattr(benchmark, "get_api_key", lambda: "sk-from-env")
+        result = run_benchmark(make_config(api_key=""))
+
+        _, headers, _ = bench_mocks["completion_calls"][0]
+        assert "Authorization" not in headers
+        assert any("unauthenticated" in w.lower() for w in result.warnings)
+
 
 class TestRunBenchmarkExecution:
     def test_payload_fields_url_and_started_event(self, monkeypatch, bench_mocks):

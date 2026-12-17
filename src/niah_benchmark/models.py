@@ -31,6 +31,7 @@ class BenchmarkConfig:
     token_ratio: float = DEFAULT_TOKEN_RATIO
     model: str | None = None
     base_url: str = DEFAULT_BASE_URL
+    api_key: str | None = None
     max_tokens: int = 2048
     reasoning_effort: str | None = None
     haystack_file: str | None = None

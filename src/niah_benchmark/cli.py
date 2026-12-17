@@ -160,8 +160,11 @@ def main() -> None:
 
     try:
         if args.gui:
-            # Lazy import so headless environments without tkinter still run CLI smoothly
-            from niah_benchmark.gui.app import launch_gui
+            try:
+                # Lazy import so headless environments without tkinter still run CLI smoothly
+                from niah_benchmark.gui.app import launch_gui
+            except ImportError as exc:
+                raise BenchmarkError(f"GUI dependencies are not available: {exc}")
 
             launch_gui(initial_config=build_config_from_args(args))
             return

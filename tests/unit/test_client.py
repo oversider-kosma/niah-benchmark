@@ -224,3 +224,19 @@ class TestListAvailableModels:
 
         with pytest.raises(ServerConnectionError, match="Failed to fetch models"):
             list_available_models("http://srv")
+
+    def test_explicit_api_key_overrides_and_empty_clears_auth(self, monkeypatch):
+        monkeypatch.setattr("niah_benchmark.client.get_api_key", lambda: "sk-env")
+        calls = []
+
+        def fake_get(url, **kwargs):
+            calls.append(kwargs)
+            return FakeResponse(status_code=200, json_data={"data": []})
+
+        monkeypatch.setattr(requests, "get", fake_get)
+
+        list_available_models("http://srv", api_key="sk-gui")
+        assert calls[0]["headers"]["Authorization"] == "Bearer sk-gui"
+
+        list_available_models("http://srv", api_key="")
+        assert "Authorization" not in calls[1]["headers"]
