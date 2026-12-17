@@ -1,8 +1,11 @@
 from __future__ import annotations
 
 import queue
+import sys
 import threading
+import tkinter as tk
 from dataclasses import dataclass
+from pathlib import Path
 from tkinter import filedialog, messagebox
 from typing import Any
 
@@ -76,6 +79,13 @@ class NiahBenchmarkApp(ctk.CTk):
         self.title(f"NIAH Benchmark v{get_version()}")
         self.geometry("1160x760")
         self.minsize(980, 660)
+
+        assets_dir = Path(__file__).resolve().parent / "assets"
+        if sys.platform.startswith("win") and (assets_dir / "icon.ico").is_file():
+            self.iconbitmap(str(assets_dir / "icon.ico"))
+        elif (assets_dir / "icon.png").is_file():
+            self._icon_image = tk.PhotoImage(file=str(assets_dir / "icon.png"))
+            self.iconphoto(True, self._icon_image)
 
         self._queue: queue.Queue[_QueueItem] = queue.Queue()
         self._cancel_event: threading.Event | None = None
