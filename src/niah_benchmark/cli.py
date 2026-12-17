@@ -1,5 +1,7 @@
 import argparse
+import os
 import sys
+from contextlib import suppress
 
 from niah_benchmark.benchmark import run_benchmark
 from niah_benchmark.client import list_available_models
@@ -154,17 +156,52 @@ def build_config_from_args(args: argparse.Namespace) -> BenchmarkConfig:
     )
 
 
+def _has_attached_console() -> bool:
+    """Returns False when launched without a console (e.g. Windows double-click / shortcut)."""
+    return sys.stdout is not None and sys.stderr is not None
+
+
+def _show_gui_error(message: str) -> None:
+    """Displays a fallback error popup when stderr is unavailable."""
+    with suppress(Exception):
+        import tkinter as tk
+        from tkinter import messagebox
+
+        root = tk.Tk()
+        root.withdraw()
+        messagebox.showerror("NIAH Benchmark Error", message)
+        root.destroy()
+
+
 def main() -> None:
+    has_console = _has_attached_console()
+    if not has_console:
+        devnull = open(os.devnull, "w", encoding="utf-8")  # noqa: SIM115
+        if sys.stdout is None:
+            sys.stdout = devnull
+        if sys.stderr is None:
+            sys.stderr = devnull
+
     args = parse_args()
-    presenter = ConsolePresenter(verbose=args.verbose) if not args.silent else None
+    presenter = (
+        ConsolePresenter(verbose=args.verbose)
+        if (not args.silent and has_console)
+        else None
+    )
+
+    cli_only_action = bool(
+        args.read_report or args.read_report_to_csv or args.list_models or args.silent
+    )
+    launch_in_gui = args.gui or (not has_console and not cli_only_action)
 
     try:
-        if args.gui:
+        if launch_in_gui:
             try:
-                # Lazy import so headless environments without tkinter still run CLI smoothly
                 from niah_benchmark.gui.app import launch_gui
             except ImportError as exc:
-                raise BenchmarkError(f"GUI dependencies are not available: {exc}")
+                raise BenchmarkError(
+                    f"GUI dependencies are not available: {exc}"
+                ) from exc
 
             launch_gui(initial_config=build_config_from_args(args))
             return
@@ -197,12 +234,15 @@ def main() -> None:
     except BenchmarkError as e:
         if presenter:
             presenter.clear_status_line()
-        print(f"[ERROR] {e}", file=sys.stderr)
+        if has_console:
+            print(f"[ERROR] {e}", file=sys.stderr)
+        else:
+            _show_gui_error(str(e))
         sys.exit(1)
     except KeyboardInterrupt:
         if presenter:
             presenter.clear_status_line()
-        if not args.silent:
+        if not args.silent and has_console:
             print("[!] Benchmark interrupted by user.", file=sys.stderr)
         sys.exit(130)
 

@@ -62,7 +62,7 @@ jobs:
             extra_flags: ""
           - os: windows-latest
             artifact_name: niah-benchmark-windows-x86_64.exe
-            extra_flags: --windows-icon-from-ico=src/niah_benchmark/gui/assets/icon.ico
+            extra_flags: --windows-console-mode=attach --windows-icon-from-ico=src/niah_benchmark/gui/assets/icon.ico
 
     steps:
       - uses: actions/checkout@v7

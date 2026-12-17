@@ -190,6 +190,21 @@ class TestMainDispatch:
         assert len(gui_calls) == 1
         assert gui_calls[0].target_tokens == 2048
 
+    def test_no_console_auto_launches_gui(self, monkeypatch):
+        gui_calls = []
+        fake_app_mod = types.ModuleType("niah_benchmark.gui.app")
+        fake_app_mod.launch_gui = lambda initial_config: gui_calls.append(
+            initial_config
+        )
+        monkeypatch.setitem(sys.modules, "niah_benchmark.gui.app", fake_app_mod)
+
+        monkeypatch.setattr(sys, "stdout", None)
+        monkeypatch.setattr(sys, "stderr", None)
+        monkeypatch.setattr(sys, "argv", ["niah-benchmark"])
+
+        main()
+        assert len(gui_calls) == 1
+
     def test_read_report_table(self, monkeypatch, dispatch_mocks, capsys):
         monkeypatch.setattr(sys, "argv", ["niah-benchmark", "-r", "report.json"])
         main()
