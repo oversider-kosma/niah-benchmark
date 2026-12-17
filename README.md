@@ -19,7 +19,34 @@ It embeds four sector override codes (`ALPHA`, `BETA`, `GAMMA`, `DELTA`) at fixe
 
 ## Installation
 
-Managed with [uv](https://astral.sh):
+### Option 1: Standalone Binaries (No Python Required)
+
+Download the pre-built single-file executable for **Linux** (`niah-benchmark-linux-x86_64`) or **Windows** (`niah-benchmark-windows-x86_64.exe`) from the [GitHub Releases](https://github.com/oversider-kosma/niah-benchmark/releases/latest) page.
+
+On Linux, make the binary executable before running:
+
+```bash
+chmod +x niah-benchmark-linux-x86_64
+./niah-benchmark-linux-x86_64 --help
+```
+
+### Option 2: Install via `uv` or `pip`
+
+Install globally as an isolated CLI/GUI tool using [uv](https://astral.sh) (or run directly with `uvx`):
+
+```bash
+uv tool install niah-benchmark
+# Or run on the fly without installing:
+uvx niah-benchmark --help
+```
+
+Or install with standard `pip`:
+
+```bash
+pip install niah-benchmark
+```
+
+### Option 3: From Source (Development)
 
 ```bash
 git clone https://github.com/oversider-kosma/niah-benchmark.git
@@ -27,26 +54,27 @@ cd niah-benchmark
 uv sync
 ```
 
-*(Optional)* Set your API key if your local endpoint requires authentication:
+
+## Usage
+
+*(Optional)* Set your API key if your endpoint requires authentication:
 
 ```bash
 export NIAH_API_KEY="your-api-key"
 ```
-`OPENAI_API_KEY` is also supported.
+`OPENAI_API_KEY` is also supported. Key can be overridden directly in the GUI if you run GUI version.
 
-
-## Usage
-
+Simple:
 Run a quick 8k-token check against `http://localhost:8888`:
 
 ```bash
-uv run niah-benchmark
+niah-benchmark
 ```
 
 Test a 128k context window with high reasoning effort and save results to a file:
 
 ```bash
-uv run niah-benchmark \
+niah-benchmark \
   --tokens 128000 \
   --model local/My-Model-32B \
   --reasoning-effort high \
@@ -58,7 +86,7 @@ uv run niah-benchmark \
 Use a custom text file (e.g., a book or real production logs) as the haystack:
 
 ```bash
-uv run niah-benchmark --tokens 64000 --haystack-file ./my_corpus.txt
+niah-benchmark --tokens 64000 --haystack-file ./my_corpus.txt
 ```
 
 
@@ -67,28 +95,28 @@ Run a silent context-length sweep:
 
 ```bash
 for t in 16000 64000 128000 256000; do
-  uv run niah-benchmark -t "$t" -s -o sweep.json
+  niah-benchmark -t "$t" -s -o sweep.json
 done
 ```
 
 View a formatted summary table from saved results or export them to CSV:
 
 ```bash
-uv run niah-benchmark -r sweep.json
-uv run niah-benchmark --read-report-to-csv sweep.json > sweep.csv
+niah-benchmark -r sweep.json
+niah-benchmark --read-report-to-csv sweep.json > sweep.csv
 ```
 
 List available models on the server:
 
 ```bash
-uv run niah-benchmark -l
+niah-benchmark -l
 ```
 
 Launch the graphical interface (optionally pre-filling fields from CLI flags):
 
 ```bash
-uv run niah-benchmark -g
-uv run niah-benchmark --gui --tokens 32768 --model local/My-Model-32B
+niah-benchmark -g
+niah-benchmark --gui --tokens 32768 --model local/My-Model-32B
 ```
 
 ### CLI Options
@@ -164,6 +192,6 @@ Score: 4/4 needles retrieved.
 
 ## GUI
 
-Run `uv run niah-benchmark -g` to open the desktop application. All configuration parameters mirror the CLI flags and can be pre-populated directly from the command line or environment variables (`NIAH_API_KEY` / `OPENAI_API_KEY`):
+Run `niah-benchmark -g` to open the desktop application. All configuration parameters mirror the CLI flags and can be pre-populated directly from the command line or environment variables (`NIAH_API_KEY` / `OPENAI_API_KEY`):
 
 ![NIAH Benchmark GUI](https://raw.githubusercontent.com/oversider-kosma/niah-benchmark/main/docs/assets/gui.png)
