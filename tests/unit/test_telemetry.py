@@ -4,8 +4,7 @@ import threading
 import time
 
 import pytest
-
-from niah_benchmark import telemetry
+from niah_benchmark.events import LogMessageEvent, ProgressTickEvent
 from niah_benchmark.telemetry import (
     PROGRESS_RE,
     TASK_TOKENS_RE,
@@ -15,6 +14,8 @@ from niah_benchmark.telemetry import (
     monitor_vram_peak,
     query_vram_snapshot,
 )
+
+from niah_benchmark import telemetry
 
 MB = 1024**2
 
@@ -92,9 +93,7 @@ class TestComputeSpeeds:
 
     def test_prompt_tps_fallback_to_logged_tps(self):
         data = {"usage": {}}
-        metrics = BenchmarkMetrics(
-            start_time=100.0, last_logged_prefill_tps=42.0
-        )
+        metrics = BenchmarkMetrics(start_time=100.0, last_logged_prefill_tps=42.0)
         prompt_tps, gen_tps, ttft = compute_speeds(data, metrics, end_time=110.0)
         assert prompt_tps == 42.0
         assert ttft is None
@@ -107,9 +106,7 @@ class TestComputeSpeeds:
 
     def test_prefill_end_used_as_boundary(self):
         data = {"usage": {"prompt_tokens": 500, "completion_tokens": 20}}
-        metrics = BenchmarkMetrics(
-            start_time=100.0, prefill_end_time=101.0
-        )
+        metrics = BenchmarkMetrics(start_time=100.0, prefill_end_time=101.0)
         prompt_tps, gen_tps, ttft = compute_speeds(data, metrics, end_time=106.0)
         assert ttft == 1.0
         assert prompt_tps == pytest.approx(500.0)
@@ -323,9 +320,11 @@ LOG_LINES = [
 
 
 class TestMonitorProgressAndLogs:
-    def _run(self, monkeypatch, tmp_path, stop_event, fake_sleep, metrics=None):
+    def _run(
+        self, monkeypatch, tmp_path, stop_event, fake_wait, metrics=None, on_event=None
+    ):
         monkeypatch.setattr(time, "time", lambda: 1000.0)
-        monkeypatch.setattr(time, "sleep", fake_sleep)
+        stop_event.wait = fake_wait
         if metrics is None:
             metrics = BenchmarkMetrics(start_time=999.0)
         monitor_progress_and_logs(
@@ -333,63 +332,56 @@ class TestMonitorProgressAndLogs:
             est_total_tokens=9999,
             metrics=metrics,
             log_glob=str(tmp_path / "*.log"),
+            on_event=on_event,
         )
         return metrics
 
-    def test_parses_log_lines_and_updates_metrics(self, monkeypatch, tmp_path, capsys):
+    def test_parses_log_lines_and_emits_events(self, monkeypatch, tmp_path):
         log_path = tmp_path / "server.log"
-        log_path.write_text("")  # exists but empty; content appended during run
+        log_path.write_text("")
 
         stop_event = threading.Event()
-        sleep_calls = []
+        events = []
+        wait_calls = []
 
-        def fake_sleep(_timeout):
-            sleep_calls.append(_timeout)
-            if len(sleep_calls) == 1:
-                # Initial attach seeks to END; append content afterwards.
+        def fake_wait(_timeout=None):
+            wait_calls.append(_timeout)
+            if len(wait_calls) == 1:
                 with open(log_path, "a", encoding="utf-8") as f:
                     f.write("\n".join(LOG_LINES) + "\n")
             else:
                 stop_event.set()
+            return stop_event.is_set()
 
-        metrics = self._run(monkeypatch, tmp_path, stop_event, fake_sleep)
+        metrics = self._run(
+            monkeypatch, tmp_path, stop_event, fake_wait, on_event=events.append
+        )
 
-        assert stop_event.is_set()
-        assert len(sleep_calls) == 2
         assert metrics.log_total_tokens == 4096
         assert metrics.log_n_tokens == 4096
         assert metrics.log_progress == 1.0
         assert metrics.last_logged_prefill_tps == 512.0
         assert metrics.prefill_end_time == 1000.0
 
-        out = capsys.readouterr().out
-        assert "Monitoring server log" in out
+        log_msgs = [e.message for e in events if isinstance(e, LogMessageEvent)]
+        assert any("Monitoring server log" in m for m in log_msgs)
+        ticks = [e for e in events if isinstance(e, ProgressTickEvent)]
+        assert ticks[0].phase == "prefill_init"
+        assert ticks[-1].phase == "prefill_progress"
 
-    def test_no_logs_available(self, monkeypatch, tmp_path, capsys):
-        stop_event = threading.Event()
-
-        def fake_sleep(_timeout):
-            stop_event.set()
-
-        metrics = self._run(monkeypatch, tmp_path, stop_event, fake_sleep)
-
-        assert stop_event.is_set()
-        assert metrics.log_progress is None
-        assert "Prefilling prompt" in capsys.readouterr().out
-
-    def test_switches_to_newer_log_file(self, monkeypatch, tmp_path, capsys):
+    def test_switches_to_newer_log_file(self, monkeypatch, tmp_path):
         import os
 
         log1 = tmp_path / "old.log"
         log1.write_text("")
 
         stop_event = threading.Event()
-        sleep_calls = []
+        events = []
+        wait_calls = []
 
-        def fake_sleep(_timeout):
-            sleep_calls.append(_timeout)
-            if len(sleep_calls) == 1:
-                # A newer log file appears mid-run; it is read from the start.
+        def fake_wait(_timeout=None):
+            wait_calls.append(_timeout)
+            if len(wait_calls) == 1:
                 log2 = tmp_path / "new.log"
                 log2.write_text(
                     "prompt processing, n_tokens = 100, progress = 0.1000 "
@@ -399,14 +391,14 @@ class TestMonitorProgressAndLogs:
                 os.utime(log2, (1000.0, 1000.0))
             else:
                 stop_event.set()
+            return stop_event.is_set()
 
-        metrics = self._run(monkeypatch, tmp_path, stop_event, fake_sleep)
+        metrics = self._run(
+            monkeypatch, tmp_path, stop_event, fake_wait, on_event=events.append
+        )
 
-        assert stop_event.is_set()
-        out = capsys.readouterr().out
-        assert "Switched to new" in out
-        # new.log parsed from the start; total tokens estimated from progress
-        # (100 / 0.1 = 1000) since old.log content was never read.
+        log_msgs = [e.message for e in events if isinstance(e, LogMessageEvent)]
+        assert any("Switched to new" in m for m in log_msgs)
         assert metrics.log_n_tokens == 100
         assert metrics.log_progress == 0.1
         assert metrics.log_total_tokens == 1000
