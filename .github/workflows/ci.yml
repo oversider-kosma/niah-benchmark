@@ -13,7 +13,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        python-version: ["3.14"]
+        python-version: ["3.14", "3.15"]
 
     steps:
       - name: Checkout repository
@@ -22,10 +22,11 @@ jobs:
       - name: Install system Xvfb and Tk libraries
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends xvfb libx11-6 libxext6 libxrender1 libxft2 libfontconfig1
+          sudo apt-get install -y --no-install-recommends python3.14-tk xvfb
 
-      - name: Install uv and set up Python
-        uses: astral-sh/setup-uv@v5
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           python-version: ${{ matrix.python-version }}
           enable-cache: true
