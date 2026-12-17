@@ -9,11 +9,26 @@ authors = [
     { name = "Constantine Kosmachevski", email = "oversider.kosma@gmail.com" }
 ]
 requires-python = ">=3.14"
+keywords = ["llm", "benchmark", "niah", "needle-in-a-haystack", "llama-cpp", "openai"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Environment :: Console",
+    "Environment :: X11 Applications",
+    "Intended Audience :: Developers",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.14",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+]
 dependencies = [
     "customtkinter>=6.0.0",
     "nvidia-ml-py>=13.615.71",
     "requests>=2.34.2",
 ]
+
+[project.urls]
+Homepage = "https://github.com/oversider-kosma/niah-benchmark"
+Repository = "https://github.com/oversider-kosma/niah-benchmark"
+Issues = "https://github.com/oversider-kosma/niah-benchmark/issues"
 
 [project.scripts]
 niah-benchmark = "niah_benchmark.cli:main"
