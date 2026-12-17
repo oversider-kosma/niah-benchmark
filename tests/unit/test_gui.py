@@ -1,11 +1,10 @@
 """Unit tests for niah_benchmark.gui.app state and configuration logic."""
 
-import tkinter as tk
-
 import pytest
 from niah_benchmark.events import BenchmarkStartedEvent
 from niah_benchmark.models import BenchmarkConfig, BenchmarkResult
 
+tk = pytest.importorskip("tkinter")
 ctk = pytest.importorskip("customtkinter")
 
 from niah_benchmark.gui.app import NiahBenchmarkApp, _RunFinishedMsg  # noqa: E402
