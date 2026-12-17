@@ -2,11 +2,13 @@ import os
 import re
 import threading
 import time
+from collections.abc import Callable
 from contextlib import suppress
 from dataclasses import dataclass, field
 from typing import Any
 
-from niah_benchmark.utils import format_duration, get_latest_log_file
+from niah_benchmark.events import BenchmarkEvent, LogMessageEvent, ProgressTickEvent
+from niah_benchmark.utils import get_latest_log_file
 
 try:
     import pynvml
@@ -33,6 +35,7 @@ class BenchmarkMetrics:
     log_n_tokens: int | None = None
     log_total_tokens: int | None = None
     stream_chunks: int = 0
+    current_vram_used_mb: float | None = None
     peak_vram_used_mb: float | None = None
     lock: threading.Lock = field(default_factory=threading.Lock)
 
@@ -42,8 +45,9 @@ def monitor_progress_and_logs(
     est_total_tokens: int,
     metrics: BenchmarkMetrics,
     log_glob: str,
+    on_event: Callable[[BenchmarkEvent], None] | None = None,
 ) -> None:
-    """Tails llama-server logs (auto-switching if a newer log appears) and renders live status."""
+    """Tails llama-server logs and emits structured ProgressTickEvent updates."""
     current_log_path: str | None = None
     log_file = None
     is_initial_attach = True
@@ -51,26 +55,13 @@ def monitor_progress_and_logs(
     last_n_tok: int | None = None
     last_n_tok_time: float | None = None
 
-    spinner = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"]
-    spin_idx = 0
-    last_len = 0
-
-    def print_clean_line(msg: str) -> None:
-        nonlocal last_len
-        if last_len > 0:
-            print("\r" + " " * last_len + "\r", end="", flush=True)
-            last_len = 0
-        print(msg, flush=True)
-
     try:
         while not stop_event.is_set():
             latest_path = get_latest_log_file(log_glob)
             if latest_path and latest_path != current_log_path:
                 if log_file:
-                    try:
+                    with suppress(OSError):
                         log_file.close()
-                    except OSError:
-                        pass
                     log_file = None
 
                 try:
@@ -78,7 +69,6 @@ def monitor_progress_and_logs(
                     if is_initial_attach:
                         new_file.seek(0, os.SEEK_END)
                     else:
-                        # Newly spawned log file during active request: read from start
                         new_file.seek(0, os.SEEK_SET)
                         last_n_tok = None
                         last_n_tok_time = None
@@ -86,9 +76,13 @@ def monitor_progress_and_logs(
                     log_file = new_file
                     current_log_path = latest_path
                     action = "Monitoring" if is_initial_attach else "Switched to new"
-                    print_clean_line(
-                        f"[*] {action} server log: {os.path.basename(latest_path)}"
-                    )
+                    if on_event:
+                        on_event(
+                            LogMessageEvent(
+                                level="info",
+                                message=f"{action} server log: {os.path.basename(latest_path)}",
+                            )
+                        )
                 except OSError:
                     pass
                 finally:
@@ -142,59 +136,63 @@ def monitor_progress_and_logs(
                             if prog >= 1.0 and metrics.prefill_end_time is None:
                                 metrics.prefill_end_time = now_line
 
-            now = time.time()
-            elapsed_str = format_duration(now - metrics.start_time)
-            ch = spinner[spin_idx % len(spinner)]
+            if on_event:
+                now = time.time()
+                elapsed = now - metrics.start_time
 
-            with metrics.lock:
-                ttft_done = metrics.first_token_time is not None
-                chunks = metrics.stream_chunks
-                prog = metrics.log_progress
-                n_tok = metrics.log_n_tokens
-                tot_tok = metrics.log_total_tokens or est_total_tokens
-                tps = metrics.last_logged_prefill_tps
+                with metrics.lock:
+                    ttft_done = metrics.first_token_time is not None
+                    first_tok = metrics.first_token_time
+                    chunks = metrics.stream_chunks
+                    prog = metrics.log_progress
+                    n_tok = metrics.log_n_tokens
+                    tot_tok = metrics.log_total_tokens or est_total_tokens
+                    tps = metrics.last_logged_prefill_tps
+                    cur_vram = metrics.current_vram_used_mb
 
-            if ttft_done:
-                gen_elapsed = now - (metrics.first_token_time or now)
-                rate = (chunks / gen_elapsed) if gen_elapsed > 0.2 else 0.0
-                line_text = (
-                    f"{ch} Generating... {chunks:,} chunks | "
-                    f"~{rate:5.1f} ch/s | Elapsed: {elapsed_str}"
-                )
-            elif prog is not None and n_tok is not None:
-                rem_tokens = max(0, tot_tok - n_tok)
-                eta = (
-                    format_duration(rem_tokens / tps)
-                    if (tps and tps > 0)
-                    else "--:--:--"
-                )
-                bar_len = 20
-                filled = int(bar_len * min(prog, 1.0))
-                bar = "█" * filled + "░" * (bar_len - filled)
-                line_text = (
-                    f"{ch} Prefilling [{bar}] {prog * 100:5.1f}% | "
-                    f"{n_tok:,}/{tot_tok:,} tok | "
-                    f"{tps or 0:5.1f} t/s | Elapsed: {elapsed_str} | ETA: {eta}"
-                )
-            else:
-                line_text = (
-                    f"{ch} Prefilling prompt (~{tot_tok:,} tok)... "
-                    f"Elapsed: {elapsed_str}"
-                )
+                if ttft_done:
+                    gen_elapsed = now - (first_tok or now)
+                    rate = (chunks / gen_elapsed) if gen_elapsed > 0.2 else 0.0
+                    on_event(
+                        ProgressTickEvent(
+                            phase="generating",
+                            elapsed_sec=elapsed,
+                            total_tokens_est=tot_tok,
+                            stream_chunks=chunks,
+                            gen_rate_chs=rate,
+                            current_vram_mb=cur_vram,
+                        )
+                    )
+                elif prog is not None and n_tok is not None:
+                    rem_tokens = max(0, tot_tok - n_tok)
+                    eta_sec = (rem_tokens / tps) if (tps and tps > 0) else None
+                    on_event(
+                        ProgressTickEvent(
+                            phase="prefill_progress",
+                            elapsed_sec=elapsed,
+                            total_tokens_est=tot_tok,
+                            progress_pct=min(prog, 1.0),
+                            n_tokens=n_tok,
+                            prefill_tps=tps,
+                            eta_sec=eta_sec,
+                            current_vram_mb=cur_vram,
+                        )
+                    )
+                else:
+                    on_event(
+                        ProgressTickEvent(
+                            phase="prefill_init",
+                            elapsed_sec=elapsed,
+                            total_tokens_est=tot_tok,
+                            current_vram_mb=cur_vram,
+                        )
+                    )
 
-            padded = line_text.ljust(last_len)
-            last_len = len(line_text)
-            print(f"\r{padded}", end="", flush=True)
-
-            spin_idx += 1
-            time.sleep(0.15)
+            stop_event.wait(0.15)
     finally:
-        print(f"\r{' '.ljust(last_len)}\r", end="", flush=True)
         if log_file:
-            try:
+            with suppress(OSError):
                 log_file.close()
-            except OSError:
-                pass
 
 
 def query_vram_snapshot(gpu_id: int) -> dict[str, Any] | None:
@@ -230,7 +228,7 @@ def monitor_vram_peak(
     gpu_id: int,
     metrics: BenchmarkMetrics,
 ) -> None:
-    """Polls GPU VRAM during inference to capture peak memory allocation."""
+    """Polls GPU VRAM during inference to capture current and peak memory allocation."""
     if not HAS_PYNVML:
         return
 
@@ -243,6 +241,7 @@ def monitor_vram_peak(
                 info = pynvml.nvmlDeviceGetMemoryInfo(handle)
                 used_mb = int(info.used) / mb
                 with metrics.lock:
+                    metrics.current_vram_used_mb = used_mb
                     if (
                         metrics.peak_vram_used_mb is None
                         or used_mb > metrics.peak_vram_used_mb

@@ -1,44 +1,44 @@
 import csv
+import io
 import json
 import os
-import sys
+
+from niah_benchmark.models import ConfigurationError
 
 
-def save_report(output_path: str, record: dict) -> None:
+def save_report(output_path: str, record: dict) -> int:
+    """Appends record to JSON report file and returns total records count."""
     records = []
     if os.path.exists(output_path):
         try:
             with open(output_path, "r", encoding="utf-8") as f:
                 existing = json.load(f)
             records = existing if isinstance(existing, list) else [existing]
-        except OSError, json.JSONDecodeError:
+        except (OSError, json.JSONDecodeError):
             records = []
 
     records.append(record)
     with open(output_path, "w", encoding="utf-8") as f:
         json.dump(records, f, indent=2, ensure_ascii=False)
-    print(f"[*] Report saved to: {output_path} (total runs in file: {len(records)})")
+    return len(records)
 
 
 def load_report_records(report_path: str) -> list[dict]:
     if not os.path.isfile(report_path):
-        print(f"[ERROR] Report file not found: {report_path}", file=sys.stderr)
-        sys.exit(1)
+        raise ConfigurationError(f"Report file not found: {report_path}")
 
     try:
         with open(report_path, "r", encoding="utf-8") as f:
             data = json.load(f)
     except (OSError, json.JSONDecodeError) as e:
-        print(f"[ERROR] Failed to parse JSON report: {e}", file=sys.stderr)
-        sys.exit(1)
+        raise ConfigurationError(f"Failed to parse JSON report: {e}") from e
 
     return data if isinstance(data, list) else [data]
 
 
-def render_report_csv(report_path: str) -> None:
-    records = load_report_records(report_path)
+def format_report_csv(records: list[dict]) -> str:
     if not records:
-        return
+        return ""
 
     fieldnames = [
         "run",
@@ -61,7 +61,8 @@ def render_report_csv(report_path: str) -> None:
         "finish_reason",
     ]
 
-    writer = csv.DictWriter(sys.stdout, fieldnames=fieldnames)
+    buf = io.StringIO()
+    writer = csv.DictWriter(buf, fieldnames=fieldnames)
     writer.writeheader()
     for idx, r in enumerate(records, 1):
         vram = r.get("vram") or {}
@@ -83,6 +84,7 @@ def render_report_csv(report_path: str) -> None:
                 "generation_tps": r.get("generation_tps")
                 if r.get("generation_tps") is not None
                 else "",
+                "ttft_sec": r.get("ttft_sec") if r.get("ttft_sec") is not None else "",
                 "peak_vram_mb": vram.get("peak_used_mb", ""),
                 "delta_vram_mb": vram.get("delta_mb", ""),
                 "elapsed_sec": r.get("elapsed_sec", ""),
@@ -92,13 +94,16 @@ def render_report_csv(report_path: str) -> None:
                 "finish_reason": r.get("finish_reason", ""),
             }
         )
+    return buf.getvalue()
 
 
-def render_report_table(report_path: str) -> None:
-    records = load_report_records(report_path)
+def format_report_table(records: list[dict], source_label: str = "") -> str:
     if not records:
-        print(f"[*] Report file '{report_path}' is empty.")
-        return
+        return (
+            f"[*] Report file '{source_label}' is empty."
+            if source_label
+            else "[*] Report is empty."
+        )
 
     headers = [
         "#",
@@ -159,9 +164,12 @@ def render_report_table(report_path: str) -> None:
         return " | ".join(formatted)
 
     sep = "-+-".join("-" * w for w in col_widths)
-    print(f"\n[*] Benchmark summary ({report_path}):\n")
-    print(fmt_row(headers))
-    print(sep)
+    lines = []
+    if source_label:
+        lines.append(f"\n[*] Benchmark summary ({source_label}):\n")
+    lines.append(fmt_row(headers))
+    lines.append(sep)
     for row in rows:
-        print(fmt_row(row))
-    print()
+        lines.append(fmt_row(row))
+    lines.append("")
+    return "\n".join(lines)

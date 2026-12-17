@@ -1,17 +1,21 @@
 import argparse
-import contextlib
-import os
 import sys
 
 from niah_benchmark.benchmark import run_benchmark
 from niah_benchmark.client import list_available_models
+from niah_benchmark.console_ui import ConsolePresenter, print_models_list
 from niah_benchmark.defaults import (
     DEFAULT_BASE_URL,
     DEFAULT_TOKEN_RATIO,
     DEFAULT_TOKENS,
     LOG_GLOB,
 )
-from niah_benchmark.reporting import render_report_csv, render_report_table
+from niah_benchmark.models import BenchmarkConfig, BenchmarkError
+from niah_benchmark.reporting import (
+    format_report_csv,
+    format_report_table,
+    load_report_records,
+)
 from niah_benchmark.utils import get_version
 
 
@@ -19,6 +23,12 @@ def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description="Run a Multi-Needle-In-A-Haystack (NIAH) retrieval benchmark.",
         formatter_class=argparse.ArgumentDefaultsHelpFormatter,
+    )
+    parser.add_argument(
+        "-g",
+        "--gui",
+        action="store_true",
+        help="Launch the graphical user interface.",
     )
     parser.add_argument(
         "-t",
@@ -33,7 +43,6 @@ def parse_args() -> argparse.Namespace:
         default=DEFAULT_TOKEN_RATIO,
         help="Words-to-target-tokens multiplier used to estimate haystack length (0.8 ~= 1.25 tok/word).",
     )
-
     parser.add_argument(
         "-m",
         "--model",
@@ -86,7 +95,6 @@ def parse_args() -> argparse.Namespace:
         metavar="FILE",
         help="Path to an external text file to use as haystack instead of synthetic logs.",
     )
-
     parser.add_argument(
         "-o",
         "--output",
@@ -115,7 +123,6 @@ def parse_args() -> argparse.Namespace:
         metavar="FILE",
         help="Render a summary from a saved JSON report file as CSV and exit.",
     )
-
     parser.add_argument(
         "-l",
         "--list-models",
@@ -132,35 +139,68 @@ def parse_args() -> argparse.Namespace:
     return parser.parse_args()
 
 
+def build_config_from_args(args: argparse.Namespace) -> BenchmarkConfig:
+    return BenchmarkConfig(
+        target_tokens=args.tokens,
+        token_ratio=args.token_ratio,
+        model=args.model,
+        base_url=args.base_url,
+        max_tokens=args.max_tokens,
+        reasoning_effort=args.reasoning_effort,
+        haystack_file=args.haystack_file,
+        gpu_id=args.gpu_id,
+        log_glob=args.log_glob,
+        output_path=args.output,
+    )
+
+
 def main() -> None:
     args = parse_args()
+    presenter = ConsolePresenter(verbose=args.verbose) if not args.silent else None
+
     try:
+        if args.gui:
+            # Lazy import so headless environments without tkinter still run CLI smoothly
+            from niah_benchmark.gui.app import launch_gui
+
+            launch_gui(initial_config=build_config_from_args(args))
+            return
+
         if args.read_report:
-            render_report_table(args.read_report)
+            records = load_report_records(args.read_report)
+            print(format_report_table(records, source_label=args.read_report))
             return
 
         if args.read_report_to_csv:
-            render_report_csv(args.read_report_to_csv)
+            records = load_report_records(args.read_report_to_csv)
+            csv_out = format_report_csv(records)
+            if csv_out:
+                sys.stdout.write(csv_out)
             return
 
         if args.list_models:
-            list_available_models(args.base_url)
+            models = list_available_models(args.base_url)
+            print_models_list(args.base_url, models)
             return
 
-        if args.silent:
-            with (
-                open(os.devnull, "w", encoding="utf-8") as devnull,
-                contextlib.redirect_stdout(devnull),
-            ):
-                run_benchmark(args)
-        else:
-            run_benchmark(args)
+        config = build_config_from_args(args)
+        result = run_benchmark(
+            config=config,
+            on_event=presenter.handle_event if presenter else None,
+        )
+        if presenter:
+            presenter.print_result(result, output_path=config.output_path)
+
+    except BenchmarkError as e:
+        if presenter:
+            presenter.clear_status_line()
+        print(f"[ERROR] {e}", file=sys.stderr)
+        sys.exit(1)
     except KeyboardInterrupt:
+        if presenter:
+            presenter.clear_status_line()
         if not args.silent:
-            print(
-                "\r" + " " * 100 + "\r[!] Benchmark interrupted by user.",
-                file=sys.stderr,
-            )
+            print("[!] Benchmark interrupted by user.", file=sys.stderr)
         sys.exit(130)
 
 

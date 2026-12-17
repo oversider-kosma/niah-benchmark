@@ -1,5 +1,6 @@
 import random
 from collections import defaultdict
+from collections.abc import Callable
 from pathlib import Path
 
 from niah_benchmark.defaults import (
@@ -10,13 +11,13 @@ from niah_benchmark.defaults import (
     HAYSTACK_SERVICES,
     NEEDLE_POSITIONS,
 )
+from niah_benchmark.events import BenchmarkEvent, HaystackGeneratingEvent
+from niah_benchmark.models import ConfigurationError
 
 
 def _generate_synthetic_log_lines(total_words: int) -> list[str]:
     """Builds realistic pseudo-log lines calibrated for BPE punctuation density."""
     lines: list[str] = []
-    # Timestamps, brackets, and hex IDs tokenize ~3x denser than plain words (~3.6 chars/token),
-    # so we budget by effective word-equivalents (1 word-equiv ~= 4.5 chars) to match target_tokens.
     effective_words = 0
     step = 0
 
@@ -45,7 +46,6 @@ def _generate_synthetic_log_lines(total_words: int) -> list[str]:
             msg = f'[{ts}] [{level}] [{service}] req={req_id} msg="{phrase}"'
 
         lines.append(msg)
-        # Count punctuation-heavy log prefixes accurately (~4.5 chars per word-equivalent)
         effective_words += max(len(msg.split()), len(msg) // 4)
 
     return lines
@@ -56,7 +56,7 @@ def _load_external_haystack_chunks(file_path: Path, total_words: int) -> list[st
     text = file_path.read_text(encoding="utf-8", errors="replace")
     words = text.split()
     if not words:
-        raise ValueError(f"Haystack file '{file_path}' is empty.")
+        raise ConfigurationError(f"Haystack file '{file_path}' is empty.")
 
     if len(words) < total_words:
         repeats = (total_words // len(words)) + 1
@@ -64,7 +64,6 @@ def _load_external_haystack_chunks(file_path: Path, total_words: int) -> list[st
     else:
         words = words[:total_words]
 
-    # Group into 15-word lines so needle insertion granularity stays uniform
     return [" ".join(words[i : i + 15]) for i in range(0, len(words), 15)]
 
 
@@ -72,22 +71,24 @@ def generate_multi_needle_haystack(
     target_tokens: int,
     token_ratio: float = DEFAULT_TOKEN_RATIO,
     haystack_file: str | None = None,
+    on_event: Callable[[BenchmarkEvent], None] | None = None,
 ) -> tuple[str, dict[str, str]]:
     """Generates or loads haystack text with 4 needles embedded at specific depths."""
     total_words = max(1, int(target_tokens * token_ratio))
 
+    if on_event:
+        on_event(
+            HaystackGeneratingEvent(
+                target_tokens=target_tokens,
+                total_words=total_words,
+                token_ratio=token_ratio,
+                haystack_file=haystack_file,
+            )
+        )
+
     if haystack_file:
-        path = Path(haystack_file)
-        print(
-            f"[*] Loading haystack from '{path}' (~{target_tokens:,} target tokens, "
-            f"{total_words:,} words @ ratio={token_ratio})..."
-        )
-        base_lines = _load_external_haystack_chunks(path, total_words)
+        base_lines = _load_external_haystack_chunks(Path(haystack_file), total_words)
     else:
-        print(
-            f"[*] Generating synthetic log haystack (~{target_tokens:,} target tokens, "
-            f"{total_words:,} words @ ratio={token_ratio})..."
-        )
         base_lines = _generate_synthetic_log_lines(total_words)
 
     secrets: dict[str, str] = {}
