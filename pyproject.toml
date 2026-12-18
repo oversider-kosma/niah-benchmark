@@ -1,6 +1,6 @@
 [project]
 name = "niah-benchmark"
-version = "0.8.3"
+version = "1.0.0"
 description = "Lightweight CLI/GUI tool for running Multi-Needle-In-A-Haystack (NIAH) retrieval benchmarks against local OpenAI-compatible LLM servers"
 readme = "README.md"
 license = "MIT"
@@ -11,12 +11,14 @@ authors = [
 requires-python = ">=3.14"
 keywords = ["llm", "benchmark", "niah", "needle-in-a-haystack", "llama-cpp", "openai"]
 classifiers = [
-    "Development Status :: 4 - Beta",
+    "Development Status :: 5 - Production/Stable",
     "Environment :: Console",
+    "Environment :: Win32 (MS Windows)",
     "Environment :: X11 Applications",
     "Intended Audience :: Developers",
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3.14",
+    "Topic :: Desktop Environment",
     "Topic :: Scientific/Engineering :: Artificial Intelligence",
 ]
 dependencies = [

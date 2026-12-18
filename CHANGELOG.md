@@ -5,6 +5,10 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com),
 and this project adheres to [Semantic Versioning](https://semver.org).
 
+## [1.0.0] - 2026-12-18
+
+Release 1.0.0. Hereby declared stable.
+
 ## [0.8.3] - 2026-12-18
 
 Release candidate for `1.0.0` (feature-complete CLI + Desktop GUI, PyPI package, and standalone Linux/Windows binaries).
